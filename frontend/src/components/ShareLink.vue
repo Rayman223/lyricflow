@@ -10,7 +10,7 @@ const props = defineProps<{
     song: Song
     accountId?: string
     publicationId?: string
-    running?: boolean
+    disabled?: boolean
 }>()
 const emit = defineEmits<{ publish: [] }>()
 const publication = ref<PublicPrompter>()
@@ -30,9 +30,9 @@ let retryLoad: () => Promise<void> = async () => {}
 let copyRequest = 0
 
 watch(
-    () => props.running,
-    (running) => {
-        if (!running) return
+    () => props.disabled,
+    (disabled) => {
+        if (!disabled) return
         copyRequest++
         dialog.value = false
         manualUrl.value = ''
@@ -96,7 +96,7 @@ watch(
 )
 async function copy() {
     const id = props.publicationId ?? publication.value?.id
-    if (!id || props.running) return
+    if (!id || props.disabled) return
     const request = ++copyRequest
     const url = publicationLink(id)
     try {
@@ -113,6 +113,7 @@ async function copy() {
     }
 }
 function share() {
+    if (props.disabled) return
     if (failure.value || differs.value) dialog.value = true
     else if (props.publicationId || publication.value) void copy()
     else if (props.accountId) emit('publish')
@@ -122,7 +123,9 @@ function share() {
 
 <template>
     <div class="share-link">
-        <button class="quiet" :disabled="busy" @click="share">{{ t('shareLink') }}</button>
+        <button class="quiet" :disabled="busy || disabled" @click="share">
+            {{ t('shareLink') }}
+        </button>
         <span v-if="message" class="share-link-status" role="status">{{ message }}</span>
         <Teleport to="body">
             <div v-if="dialog" class="modal-shade" @click.self="dialog = false">

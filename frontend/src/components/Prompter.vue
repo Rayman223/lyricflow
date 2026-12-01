@@ -30,7 +30,8 @@ const viewport = ref<HTMLElement>(),
 const manual = ref(false)
 const manualViewport = ref<HTMLElement>()
 const readLyricsButton = ref<HTMLButtonElement>()
-let browsedScrollTop: number | undefined
+const trackPadding = 70
+let browsedPosition: { row: number; offset: number; height: number } | undefined
 const manualLines = computed(() => {
     const source = props.song.lyrics.split(/\r\n?|\n/)
     let previousLine = 0
@@ -67,6 +68,7 @@ let scrollTarget = 0,
 let rowPositions: number[] = []
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const running = computed(() => state.value === 'playing' || state.value === 'counting')
+const shareDisabled = computed(() => running.value || manual.value)
 const wakeProblem = computed(() =>
     wakeState.value === 'released'
         ? 'wakeReleased'
@@ -159,7 +161,7 @@ function measure(reposition = true) {
 function renderPosition(now: number, immediate = false) {
     const element = viewport.value
     if (manual.value || !element || (!running.value && !immediate)) return
-    const target = Math.max(0, 70 + offset.value - anchor.value)
+    const target = Math.max(0, trackPadding + offset.value - anchor.value)
     if (immediate || continuous || state.value !== 'playing' || reducedMotion.matches) {
         scrollTarget = target
         scrollFrom = target
@@ -183,7 +185,7 @@ function positionCountdown() {
     // Use the real row position: continuous waits share the next lyric's target.
     countdownShift.value =
         continuous && followsPlayback
-            ? Math.max(0, element.scrollTop - 70 - (rowPositions[engine.index] ?? 0) + 4)
+            ? Math.max(0, element.scrollTop - trackPadding - (rowPositions[engine.index] ?? 0) + 4)
             : 0
 }
 
@@ -292,12 +294,18 @@ function manualStartLine() {
     )
 }
 
-async function openManual() {
+function captureBrowsedPosition() {
     const view = viewport.value
-    browsedScrollTop =
-        !running.value && view && Math.abs(view.scrollTop - appliedScroll) >= 1
-            ? view.scrollTop
-            : undefined
+    if (running.value || !view || Math.abs(view.scrollTop - appliedScroll) < 1) return
+    const position = view.scrollTop - trackPadding
+    let row = 0
+    while (row + 1 < parsed.items.length && rowPositions[row + 1]! <= position) row++
+    const top = rowPositions[row] ?? 0
+    return { row, offset: position - top, height: (rowPositions[row + 1] ?? top) - top }
+}
+
+async function openManual() {
+    browsedPosition = captureBrowsedPosition()
     if (running.value) pausePlayback()
     const startLine = manualStartLine()
     cancelAnimationFrame(frame)
@@ -318,8 +326,12 @@ async function closeManual() {
     await nextTick()
     if (disposed) return
     measure(false)
-    if (viewport.value && browsedScrollTop !== undefined) {
-        viewport.value.scrollTop = browsedScrollTop
+    if (viewport.value && browsedPosition) {
+        const { row, offset, height } = browsedPosition
+        const top = rowPositions[row] ?? 0
+        const newHeight = (rowPositions[row + 1] ?? top) - top
+        const newOffset = offset > 0 && offset < height ? (offset / height) * newHeight : offset
+        viewport.value.scrollTop = trackPadding + top + newOffset
         positionCountdown()
     } else renderPosition(performance.now(), true)
     readLyricsButton.value?.focus({ preventScroll: true })
@@ -442,15 +454,19 @@ onBeforeUnmount(() => {
     <section
         class="reader"
         :class="{ 'is-running': running, 'is-manual': manual }"
-        :style="{ '--lyric-size': `${fontSize}px`, '--reader-anchor': `${anchor}px` }"
+        :style="{
+            '--lyric-size': `${fontSize}px`,
+            '--reader-anchor': `${anchor}px`,
+            '--reader-track-padding': `${trackPadding}px`,
+        }"
     >
         <header v-if="manual" class="manual-reader-header">
             <button class="quiet" @click="closeManual">{{ t('backToPrompter') }}</button>
         </header>
         <header v-show="!manual" class="reader-header">
             <button class="quiet" @click="close">← {{ t('library') }}</button>
-            <div class="reader-share" :inert="running" :aria-hidden="running">
-                <slot name="share" :running="running" />
+            <div class="reader-share" :inert="shareDisabled" :aria-hidden="shareDisabled">
+                <slot name="share" :disabled="shareDisabled" />
             </div>
             <button
                 v-if="running && wakeProblem"

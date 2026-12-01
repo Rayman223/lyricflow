@@ -39,7 +39,11 @@ test('reads only lyrics and section headings and restores the browsed prompter p
             '[/tempo]',
             '[pause bars=2]',
             '[section=Chorus]',
-            ...Array.from({ length: 30 }, (_, i) => `Chorus line ${i + 1}`),
+            ...Array.from(
+                { length: 30 },
+                (_, i) =>
+                    `Chorus line ${i + 1}${i < 12 ? ' The line wraps across a narrow screen.'.repeat(3) : ''}`,
+            ),
         ].join('\n'),
     )
     await page.getByLabel('Text size', { exact: true }).fill('42')
@@ -83,13 +87,19 @@ test('reads only lyrics and section headings and restores the browsed prompter p
     await expect.poll(prompterTop).toBe(browsedTop)
     await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible()
 
-    await page.setViewportSize({ width: 915, height: 412 })
+    const chorusLine = prompter.getByRole('button', { name: 'Chorus line 15', exact: true })
+    await chorusLine.evaluate((line) => {
+        const view = line.closest<HTMLElement>('.lyrics-viewport')!
+        view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top - 32
+    })
     await readLyrics.click()
+    await page.setViewportSize({ width: 915, height: 412 })
     await expect(back).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(915)
     await manual.blur()
     await page.keyboard.press('Escape')
     await expect(readLyrics).toBeFocused()
+    await expect(chorusLine).toBeInViewport()
 })
 
 test('opens at the active lyric or the preceding lyric during a wait and resumes the remaining time', async ({
@@ -104,6 +114,9 @@ test('opens at the active lyric or the preceding lyric during a wait and resumes
     )
     lines.splice(8, 0, '[section=Break]', '[pause seconds=5]')
     await openReader(page, 'line', lines.join('\n'))
+    await page.getByLabel('Text size', { exact: true }).fill('60')
+    await page.getByLabel('Text size', { exact: true }).blur()
+    await page.addStyleTag({ content: '.manual-lyrics { overflow-anchor: none; }' })
     await page.clock.pauseAt(new Date('2026-10-19T12:01:00Z'))
     const readerWidth = () => page.locator('.reader').evaluate((element) => element.clientWidth)
     await page.getByRole('button', { name: 'Start', exact: true }).click()

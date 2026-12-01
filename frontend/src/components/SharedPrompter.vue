@@ -57,8 +57,8 @@ function settings(value: ReaderSettings) {
         @theme="emit('theme')"
         @settings="settings"
     >
-        <template #share="{ running }">
-            <ShareLink :song="song" :publication-id="id" :running="running" />
+        <template #share="{ disabled }">
+            <ShareLink :song="song" :publication-id="id" :disabled="disabled" />
         </template>
     </Prompter>
     <main v-else class="screen">

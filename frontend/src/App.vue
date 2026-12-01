@@ -1456,11 +1456,11 @@ onBeforeUnmount(() => {
                 @settings="readerSettings"
                 @theme="setTheme"
             >
-                <template #share="{ running }">
+                <template #share="{ disabled }">
                     <ShareLink
                         :key="`${activeProfile}:${accountSession?.user?.id}`"
                         :song="reading"
-                        :running="running"
+                        :disabled="disabled"
                         :account-id="
                             accountSession?.user?.id === activeProfile ? activeProfile : undefined
                         "

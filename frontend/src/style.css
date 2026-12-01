@@ -613,6 +613,12 @@ textarea::placeholder {
     --reader-anchor: 95px;
     transition: padding 280ms ease;
 }
+.reading-shell:has(.reader.is-manual),
+.reader.is-manual,
+.reader.is-manual .reader-controls {
+    /* Finish the manual layout before positioning the first visible lyric. */
+    transition: none;
+}
 .reader-header {
     display: flex;
     align-items: center;
@@ -772,7 +778,7 @@ textarea::placeholder {
     margin-block-start: calc(var(--lyric-size) / 2);
 }
 .lyrics-scroll-content {
-    padding-top: 70px;
+    padding-top: var(--reader-track-padding);
     /* Leave room for the transport's final 24px beyond the last row. */
     padding-bottom: max(0px, calc(var(--reader-height) - var(--reader-anchor) + 24px));
 }
