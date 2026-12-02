@@ -400,6 +400,8 @@ export const en = {
     lineError: 'Line {line}: {message}',
     noLyrics: 'Add at least one lyric line before opening the prompter.',
     start: 'Start',
+    readLyrics: 'Read lyrics',
+    backToPrompter: 'Back to prompter',
     pause: 'Pause',
     resume: 'Resume',
     restart: 'Restart',

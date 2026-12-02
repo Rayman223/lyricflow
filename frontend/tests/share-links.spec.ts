@@ -97,6 +97,15 @@ test('publishes from the reader, copies a stable link and opens the latest publi
         await viewer.goto(url)
         await expect(viewer.locator('.lyric-row').first()).toHaveText('Public first line')
         await expect(viewer.getByRole('button', { name: 'Start', exact: true })).toBeVisible()
+        await viewer.getByRole('button', { name: 'Read lyrics', exact: true }).click()
+        const manual = viewer.getByRole('region', { name: 'Lyrics', exact: true })
+        await expect(manual.getByText('Public first line', { exact: true })).toBeVisible()
+        await expect(manual.getByText('Public second line', { exact: true })).toBeVisible()
+        await expect(manual).not.toContainText('Wait')
+        await expect(viewer.getByRole('button', { name: 'Share link', exact: true })).toBeHidden()
+        await expect(viewer).toHaveURL(url)
+        await viewer.reload()
+        await expect(viewer.getByRole('button', { name: 'Start', exact: true })).toBeVisible()
         expect(await viewer.evaluate(async () => (await indexedDB.databases()).length)).toBe(0)
         await viewer.getByLabel('Song BPM', { exact: true }).fill('95')
         await viewer.getByLabel('Song BPM', { exact: true }).blur()
@@ -198,7 +207,7 @@ test('keeps guest songs private and provides manual copying when clipboard is re
     )
 })
 
-test('a delayed clipboard failure cannot cover a running public reader', async ({
+test('a delayed clipboard failure cannot cover timed or manual public reading', async ({
     page,
     context,
     baseURL,
@@ -220,13 +229,18 @@ test('a delayed clipboard failure cannot cover a running public reader', async (
     const publication = await publish(page)
     await page.goto(`${baseURL}/#song=${publication.id}`)
     const share = page.getByRole('button', { name: 'Share link', exact: true })
-    await share.click()
-    await page.getByRole('button', { name: 'Start', exact: true }).click()
-    await page.evaluate(() => (window as any).rejectClipboard())
     const dialog = page.getByRole('dialog', { name: 'Share link' })
-    await expect(dialog).toBeHidden()
-    await page.getByRole('button', { name: 'Pause', exact: true }).click()
-    await expect(dialog).toBeHidden()
+    for (const [enter, leave] of [
+        ['Start', 'Pause'],
+        ['Read lyrics', 'Back to prompter'],
+    ]) {
+        await share.click()
+        await page.getByRole('button', { name: enter, exact: true }).click()
+        await page.evaluate(() => (window as any).rejectClipboard())
+        await expect(dialog).toBeHidden()
+        await page.getByRole('button', { name: leave, exact: true }).click()
+        await expect(dialog).toBeHidden()
+    }
     await share.click()
     await page.evaluate(() => (window as any).rejectClipboard())
     await expect(page.getByLabel('Copy this link manually')).toHaveValue(

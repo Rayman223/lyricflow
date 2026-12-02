@@ -27,6 +27,24 @@ const songBpm = ref(engine.settings.bpm),
     fontSize = ref(engine.settings.fontSize)
 const viewport = ref<HTMLElement>(),
     content = ref<HTMLElement>()
+const manual = ref(false)
+const manualViewport = ref<HTMLElement>()
+const readLyricsButton = ref<HTMLButtonElement>()
+const trackPadding = 70
+let browsedPosition: { row: number; offset: number; height: number } | undefined
+const manualLines = computed(() => {
+    const source = props.song.lyrics.split(/\r\n?|\n/)
+    let previousLine = 0
+    return parsed.items
+        .filter((item) => item.kind !== 'pause')
+        .map(({ kind, text, sourceLine }) => {
+            const startsStanza =
+                previousLine > 0 &&
+                source.slice(previousLine, sourceLine - 1).some((line) => !line.trim())
+            previousLine = sourceLine
+            return { kind, text, sourceLine, startsStanza }
+        })
+})
 const positions = ref<number[]>([]),
     offset = ref(0)
 const anchor = ref(70)
@@ -50,6 +68,7 @@ let scrollTarget = 0,
 let rowPositions: number[] = []
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const running = computed(() => state.value === 'playing' || state.value === 'counting')
+const shareDisabled = computed(() => running.value || manual.value)
 const wakeProblem = computed(() =>
     wakeState.value === 'released'
         ? 'wakeReleased'
@@ -112,8 +131,8 @@ function sync() {
     } else lastBeat = -1
 }
 
-function measure() {
-    if (!content.value) return
+function measure(reposition = true) {
+    if (manual.value || !content.value) return
     // Follow the current lyric through the animated layout change after Pause.
     // A reader who has scrolled away from it keeps control of the paused view.
     const followsPlayback =
@@ -134,15 +153,15 @@ function measure() {
     }
     engine.setPositions(positions.value)
     sync()
-    if (!measured || followsPlayback) recenter()
+    if (reposition && (!measured || followsPlayback)) recenter()
     measured = true
 }
 
 // The native scroll position is only a view: browsing never seeks the transport.
 function renderPosition(now: number, immediate = false) {
     const element = viewport.value
-    if (!element || (!running.value && !immediate)) return
-    const target = Math.max(0, 70 + offset.value - anchor.value)
+    if (manual.value || !element || (!running.value && !immediate)) return
+    const target = Math.max(0, trackPadding + offset.value - anchor.value)
     if (immediate || continuous || state.value !== 'playing' || reducedMotion.matches) {
         scrollTarget = target
         scrollFrom = target
@@ -166,7 +185,7 @@ function positionCountdown() {
     // Use the real row position: continuous waits share the next lyric's target.
     countdownShift.value =
         continuous && followsPlayback
-            ? Math.max(0, element.scrollTop - 70 - (rowPositions[engine.index] ?? 0) + 4)
+            ? Math.max(0, element.scrollTop - trackPadding - (rowPositions[engine.index] ?? 0) + 4)
             : 0
 }
 
@@ -184,7 +203,7 @@ function guardScroll() {
 }
 
 // A bold active row can wrap differently while the total track height stays equal.
-watch(index, measure, { flush: 'post' })
+watch(index, () => measure(), { flush: 'post' })
 
 function loop(now: number) {
     const wasRunning = running.value
@@ -259,12 +278,77 @@ function click() {
     return true
 }
 
+function pausePlayback() {
+    engine.pause(performance.now())
+    oscillator?.stop()
+    sync()
+}
+
+function manualStartLine() {
+    if (state.value === 'ready' || state.value === 'ended') return
+    let lyric = index.value
+    while (lyric >= 0 && parsed.items[lyric]?.kind !== 'lyric') lyric--
+    return (
+        parsed.items[lyric]?.sourceLine ??
+        parsed.items.find((item) => item.kind === 'lyric')?.sourceLine
+    )
+}
+
+function captureBrowsedPosition() {
+    const view = viewport.value
+    if (running.value || !view || Math.abs(view.scrollTop - appliedScroll) < 1) return
+    const position = view.scrollTop - trackPadding
+    let row = 0
+    while (row + 1 < parsed.items.length && rowPositions[row + 1]! <= position) row++
+    const top = rowPositions[row] ?? 0
+    return { row, offset: position - top, height: (rowPositions[row + 1] ?? top) - top }
+}
+
+async function openManual() {
+    browsedPosition = captureBrowsedPosition()
+    if (running.value) pausePlayback()
+    const startLine = manualStartLine()
+    cancelAnimationFrame(frame)
+    manual.value = true
+    await nextTick()
+    const element = manualViewport.value
+    if (!element) return
+    if (startLine !== undefined) {
+        const line = element.querySelector<HTMLElement>(`[data-source-line="${startLine}"]`)
+        if (line) element.scrollTop = line.offsetTop
+    }
+    element.focus({ preventScroll: true })
+}
+
+async function closeManual() {
+    if (!manual.value) return
+    manual.value = false
+    await nextTick()
+    if (disposed) return
+    measure(false)
+    if (viewport.value && browsedPosition) {
+        const { row, offset, height } = browsedPosition
+        const top = rowPositions[row] ?? 0
+        const newHeight = (rowPositions[row + 1] ?? top) - top
+        const newOffset = offset > 0 && offset < height ? (offset / height) * newHeight : offset
+        viewport.value.scrollTop = trackPadding + top + newOffset
+        positionCountdown()
+    } else renderPosition(performance.now(), true)
+    readLyricsButton.value?.focus({ preventScroll: true })
+    frame = requestAnimationFrame(loop)
+}
+
+function escapeManual(event: KeyboardEvent) {
+    if (event.key === 'Escape' && manual.value && !event.defaultPrevented) {
+        event.preventDefault()
+        void closeManual()
+    }
+}
+
 function toggle() {
     void requestWake()
     if (running.value) {
-        engine.pause(performance.now())
-        oscillator?.stop()
-        sync()
+        pausePlayback()
         recenter()
         return
     }
@@ -296,10 +380,8 @@ function restart() {
 }
 function background() {
     if (running.value) {
-        engine.pause(performance.now())
         message.value = t('backgroundPause')
-        oscillator?.stop()
-        sync()
+        pausePlayback()
         recenter()
     }
     releaseWake()
@@ -345,10 +427,11 @@ function close() {
 onMounted(async () => {
     await nextTick()
     measure()
-    observer = new ResizeObserver(measure)
+    observer = new ResizeObserver(() => measure())
     if (content.value) observer.observe(content.value)
     if (viewport.value) observer.observe(viewport.value)
     document.addEventListener('visibilitychange', visibilityChanged)
+    window.addEventListener('keydown', escapeManual)
     window.addEventListener('pagehide', background)
     window.addEventListener('pageshow', requestWake)
     void requestWake()
@@ -360,6 +443,7 @@ onBeforeUnmount(() => {
     observer?.disconnect()
     releaseWake()
     document.removeEventListener('visibilitychange', visibilityChanged)
+    window.removeEventListener('keydown', escapeManual)
     window.removeEventListener('pagehide', background)
     window.removeEventListener('pageshow', requestWake)
     void audio?.close().catch(() => {})
@@ -369,13 +453,20 @@ onBeforeUnmount(() => {
 <template>
     <section
         class="reader"
-        :class="{ 'is-running': running }"
-        :style="{ '--lyric-size': `${fontSize}px`, '--reader-anchor': `${anchor}px` }"
+        :class="{ 'is-running': running, 'is-manual': manual }"
+        :style="{
+            '--lyric-size': `${fontSize}px`,
+            '--reader-anchor': `${anchor}px`,
+            '--reader-track-padding': `${trackPadding}px`,
+        }"
     >
-        <header class="reader-header">
+        <header v-if="manual" class="manual-reader-header">
+            <button class="quiet" @click="closeManual">{{ t('backToPrompter') }}</button>
+        </header>
+        <header v-show="!manual" class="reader-header">
             <button class="quiet" @click="close">← {{ t('library') }}</button>
-            <div class="reader-share" :inert="running" :aria-hidden="running">
-                <slot name="share" :running="running" />
+            <div class="reader-share" :inert="shareDisabled" :aria-hidden="shareDisabled">
+                <slot name="share" :disabled="shareDisabled" />
             </div>
             <button
                 v-if="running && wakeProblem"
@@ -399,10 +490,10 @@ onBeforeUnmount(() => {
                 {{ theme === 'dark' ? '☀' : '☾' }}
             </button>
         </header>
-        <div class="reader-music" :inert="running" :aria-hidden="running">
+        <div v-show="!manual" class="reader-music" :inert="running" :aria-hidden="running">
             <MusicLinks :links="song.musicLinks" compact />
         </div>
-        <div class="reader-info">
+        <div v-show="!manual" class="reader-info">
             <span class="status-dot" :class="{ live: running }" /><span>{{
                 state === 'playing'
                     ? seconds > 0
@@ -421,6 +512,7 @@ onBeforeUnmount(() => {
             >
         </div>
         <div
+            v-show="!manual"
             class="metronome"
             role="img"
             :aria-label="t('metronome', { beats: engine.settings.beatsPerBar })"
@@ -433,10 +525,32 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
             />
         </div>
-        <p v-if="message || audioMessage" class="reader-message" role="status">
+        <p v-if="!manual && (message || audioMessage)" class="reader-message" role="status">
             {{ message || audioMessage }}
         </p>
-        <div class="lyrics-window" :style="{ '--reader-height': `${viewportHeight}px` }">
+        <div
+            v-if="manual"
+            ref="manualViewport"
+            class="manual-lyrics"
+            role="region"
+            :aria-label="t('lyrics')"
+            tabindex="0"
+        >
+            <component
+                v-for="line in manualLines"
+                :is="line.kind === 'section' ? 'h2' : 'p'"
+                :key="line.sourceLine"
+                :data-source-line="line.sourceLine"
+                :class="{ 'stanza-start': line.startsStanza }"
+            >
+                {{ line.text }}
+            </component>
+        </div>
+        <div
+            v-show="!manual"
+            class="lyrics-window"
+            :style="{ '--reader-height': `${viewportHeight}px` }"
+        >
             <div
                 ref="viewport"
                 class="lyrics-viewport"
@@ -497,6 +611,7 @@ onBeforeUnmount(() => {
         </div>
         <footer class="reader-controls">
             <div
+                v-show="!manual"
                 class="progress-track"
                 role="progressbar"
                 :aria-label="song.title || t('untitled')"
@@ -506,12 +621,13 @@ onBeforeUnmount(() => {
             >
                 <span :style="{ width: `${progress * 100}%` }" />
             </div>
-            <div class="transport">
+            <div v-show="!manual" class="transport">
                 <button @click="restart" :aria-label="t('restart')">↺</button
                 ><button class="primary play" @click="toggle">
                     {{
                         running ? t('pause') : state === 'paused' ? t('resume') : t('start')
                     }}</button
+                ><button ref="readLyricsButton" @click="openManual">{{ t('readLyrics') }}</button
                 ><label
                     >{{ t('bpm')
                     }}<input
@@ -539,7 +655,7 @@ onBeforeUnmount(() => {
                         @change="changeFont"
                 /></label>
             </div>
-            <p class="reader-hint">{{ t('tapHint') }}</p>
+            <p v-show="!manual" class="reader-hint">{{ t('tapHint') }}</p>
             <p v-if="!running && wakeState !== 'idle'" class="wake-status" role="status">
                 {{ t(wakeProblem ?? (wakeState === 'held' ? 'wakeHeld' : 'wakePending')) }}
                 <button v-if="wakeProblem" class="quiet" @click="requestWake">

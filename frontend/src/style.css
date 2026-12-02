@@ -613,6 +613,12 @@ textarea::placeholder {
     --reader-anchor: 95px;
     transition: padding 280ms ease;
 }
+.reading-shell:has(.reader.is-manual),
+.reader.is-manual,
+.reader.is-manual .reader-controls {
+    /* Finish the manual layout before positioning the first visible lyric. */
+    transition: none;
+}
 .reader-header {
     display: flex;
     align-items: center;
@@ -732,12 +738,47 @@ textarea::placeholder {
     overflow-y: auto;
     touch-action: pan-y pinch-zoom;
 }
-.lyrics-viewport:focus-visible {
+.lyrics-viewport:focus-visible,
+.manual-lyrics:focus-visible {
     outline: 2px solid var(--accent-ink);
     outline-offset: -2px;
 }
+.manual-reader-header {
+    flex-shrink: 0;
+    padding-top: env(safe-area-inset-top);
+    border-bottom: 1px solid var(--border);
+}
+.manual-reader-header button {
+    padding-left: 0;
+}
+.manual-lyrics {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y pinch-zoom;
+    scrollbar-gutter: stable;
+    padding-block: 0.75rem;
+}
+.manual-lyrics p {
+    padding-block: 0.2em;
+    font-size: var(--lyric-size);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.manual-lyrics h2 {
+    margin-block: 0.65rem 0.25rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+.manual-lyrics .stanza-start {
+    margin-block-start: calc(var(--lyric-size) / 2);
+}
 .lyrics-scroll-content {
-    padding-top: 70px;
+    padding-top: var(--reader-track-padding);
     /* Leave room for the transport's final 24px beyond the last row. */
     padding-bottom: max(0px, calc(var(--reader-height) - var(--reader-anchor) + 24px));
 }
@@ -842,6 +883,10 @@ textarea::placeholder {
     padding: 16px 0 max(12px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--border);
     transition: padding 280ms ease;
+}
+.reader.is-manual .reader-controls {
+    padding-top: 0.25rem;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
 }
 .progress-track {
     height: 2px;

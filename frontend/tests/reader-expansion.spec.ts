@@ -122,7 +122,16 @@ test('keeps the expanded layout through a timed wait and viewport rotation', asy
 })
 
 test('animates expansion and restoration and respects reduced motion', async ({ page }) => {
+    // Keep the footer height independent of the host's asynchronous screen-lock policy.
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'wakeLock', {
+            value: {
+                request: async () => Object.assign(new EventTarget(), { release: async () => {} }),
+            },
+        })
+    })
     await openReader(page)
+    await expect(page.getByText('Screen kept awake', { exact: true })).toBeVisible()
     const animations = () =>
         page
             .locator('.reader')

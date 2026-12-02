@@ -108,6 +108,71 @@ test('reports a denied screen lock and allows retrying without starting playback
     await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible()
 })
 
+test('shares the screen lock across manual and timed reading and reacquires it in the foreground', async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        const locks: (EventTarget & { released: boolean; release: () => Promise<void> })[] = []
+        ;(window as any).wakeTest = { locks }
+        let attempts = 0
+        Object.defineProperty(navigator, 'wakeLock', {
+            value: {
+                request: async () => {
+                    if (++attempts === 1) throw new DOMException('Denied', 'NotAllowedError')
+                    const lock = Object.assign(new EventTarget(), {
+                        released: false,
+                        release: async () => {
+                            lock.released = true
+                            lock.dispatchEvent(new Event('release'))
+                        },
+                    })
+                    locks.push(lock)
+                    return lock
+                },
+            },
+        })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Try a sample' }).click()
+    await page
+        .getByLabel('Lyrics', { exact: true })
+        .fill(Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join('\n'))
+    await page.getByRole('button', { name: 'Open prompter' }).click()
+    await expect(page.getByText(/Screen lock unavailable/)).toBeVisible()
+
+    await page.getByRole('button', { name: 'Read lyrics', exact: true }).click()
+    await page.getByRole('button', { name: 'Keep screen awake', exact: true }).click()
+    await expect(page.getByText('Screen kept awake', { exact: true })).toBeVisible()
+    const manual = page.getByRole('region', { name: 'Lyrics', exact: true })
+    await manual.evaluate((element) => {
+        element.scrollTop = 500
+    })
+    const scrollTop = await manual.evaluate((element) => element.scrollTop)
+    expect(scrollTop).toBeGreaterThan(0)
+
+    const lockStates = () =>
+        page.evaluate(() => (window as any).wakeTest.locks.map((lock: any) => lock.released))
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect.poll(lockStates).toEqual([true])
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect(page.getByText('Screen kept awake', { exact: true })).toBeVisible()
+    await expect.poll(lockStates).toEqual([true, false])
+    expect(await manual.evaluate((element) => element.scrollTop)).toBe(scrollTop)
+
+    await page.getByRole('button', { name: 'Back to prompter', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible()
+    await expect(page.getByText('Screen kept awake', { exact: true })).toBeVisible()
+    expect(await lockStates()).toEqual([true, false])
+    await page.getByRole('button', { name: '← Your library', exact: true }).click()
+    await expect.poll(lockStates).toEqual([true, true])
+})
+
 test('reacquires the screen lock on foreground return while leaving playback paused', async ({
     page,
 }) => {
