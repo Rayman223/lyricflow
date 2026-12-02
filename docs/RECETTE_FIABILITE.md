@@ -13,17 +13,18 @@ Recette locale de l’[issue #2](https://github.com/Rayman223/lyricflow/issues/2
 | Scripts de déploiement | Contrôles de sauvegarde et de restauration réussis avec Docker simulé |
 | Format et manifeste Composer | Prettier, Pint et validation Composer réussis |
 
-Rejouer les suites sur une copie de travail isolée, avec les dépendances verrouillées. Cette passe a utilisé PHP 8.4.28, Node.js 26.13.1, Playwright 1.64.1 et Chromium 156.0.8078.79 sous Debian 13. Le projet Playwright simule un Pixel 7. Le seul fichier SQLite utilisé par les parcours est `database/browser-tests.sqlite`.
+Préparer une copie de travail isolée avec les dépendances verrouillées et une clé d’application générée pour la recette. Suivre la rubrique [Run locally](../README.md#run-locally), puis installer Chromium pour Playwright si nécessaire. Cette passe a utilisé PHP 8.4.28, Node.js 26.13.1, Playwright 1.64.1 et Chromium 156.0.8078.79 sous Debian 13. Le projet Playwright simule un Pixel 7. Le seul fichier SQLite utilisé par les parcours est `database/browser-tests.sqlite`.
 
 ```bash
 npm test --prefix frontend
 npm run build --prefix frontend
-php artisan test
-npm run test:e2e --prefix frontend -- accounts.spec.ts device.spec.ts navigation.spec.ts offline.spec.ts reader-expansion.spec.ts reader-scroll.spec.ts sync.spec.ts updates.spec.ts
+DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php artisan test
+npx --prefix frontend playwright install chromium
+DB_URL= npm run test:e2e --prefix frontend -- accounts.spec.ts device.spec.ts navigation.spec.ts offline.spec.ts reader-expansion.spec.ts reader-scroll.spec.ts sync.spec.ts updates.spec.ts
 sh tests/deployment_scripts_test.sh
 ```
 
-La seconde exécution de `php artisan test` utilisait un schéma MariaDB dédié et `DB_CONNECTION=mariadb`, `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME` et `DB_PASSWORD` réglés pour cette instance locale, ainsi que `DB_URL` vide. Pour utiliser un Chromium système avec Playwright, renseigner `use.launchOptions.executablePath` dans une configuration locale.
+Les commandes SQLite et Playwright vident `DB_URL` pour empêcher une URL héritée de remplacer la connexion de test. La seconde exécution de `php artisan test` utilisait un schéma MariaDB dédié et `DB_CONNECTION=mariadb`, `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME` et `DB_PASSWORD` réglés pour cette instance locale, ainsi que `DB_URL` vide. Pour utiliser un Chromium système avec Playwright, renseigner `use.launchOptions.executablePath` dans une configuration locale.
 
 ## PWA, stockage et synchronisation
 
