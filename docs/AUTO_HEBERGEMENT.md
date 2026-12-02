@@ -57,3 +57,15 @@ Vérifier que `/up` renvoie HTTP 200 via HTTPS et que la PWA s’ouvre.
 ## Activer les dons volontaires
 
 Suivre le [guide Stripe](SUPPORT.md) pour créer un lien de don, configurer le webhook et activer le rapprochement planifié. Les dons restent facultatifs.
+
+## Vérifier une restauration isolée
+
+Préparer une archive de test avec des comptes et morceaux fictifs. Conserver ensemble le dump MariaDB, le stockage persistant, la configuration privée contenant la clé d’application et l’identifiant de l’image correspondante. Vérifier les sommes d’intégrité avant l’import. Une sauvegarde de la base serveur couvre les données synchronisées. Les bibliothèques invitées et les modifications locales en attente restent sur les appareils.
+
+Le script `deploy/backup.sh` attend un conteneur `lyricflow` et un répertoire contenant `config/production.env` et `data/storage`. Avec le volume nommé présenté dans ce guide, constituer l’archive à partir du volume et du fichier `.env.production`.
+
+Créer un schéma vide `lyricflow_restore_recette` et un compte MariaDB limité à ce schéma. Pour une archive produite par `deploy/backup.sh`, exécuter `sh deploy/restore-check.sh ARCHIVE CONTENEUR_MARIADB COMPTE_RECETTE lyricflow_restore_recette` avec le mot de passe du compte de recette dans `LF_DB_PASSWORD`. Le script contrôle les sommes et l’état du schéma avant l’import. Pour une autre archive, importer le dump dans ce même schéma dédié avec le client MariaDB.
+
+Démarrer un second conteneur avec l’image correspondante, un volume distinct et une copie de la configuration adaptée à la base restaurée. Vérifier `DB_DATABASE`, `DB_USERNAME` et l’absence de `DB_URL` prioritaire. Utiliser un cookie de session dédié, désactiver l’envoi d’e-mails et retirer les identifiants Google et Stripe de la copie. Accéder au conteneur par loopback ou par un tunnel réservé à l’opérateur.
+
+Se connecter avec les comptes de test. Vérifier les rôles, la bibliothèque privée et ses brouillons dans un profil navigateur neuf, les réglages, les publications et leurs révisions, les notes et la modération. Vérifier dans la base le contenu de toutes les tables migrées, y compris les dons si l’instance les utilise. Consigner le résultat applicatif, puis arrêter l’instance de recette. Voir le [compte rendu de la restauration de test](RECETTE_FIABILITE.md#restauration-sur-une-instance-isolée).
