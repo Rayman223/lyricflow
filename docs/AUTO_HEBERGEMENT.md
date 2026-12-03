@@ -57,3 +57,42 @@ Vérifier que `/up` renvoie HTTP 200 via HTTPS et que la PWA s’ouvre.
 ## Activer les dons volontaires
 
 Suivre le [guide Stripe](SUPPORT.md) pour créer un lien de don, configurer le webhook et activer le rapprochement planifié. Les dons restent facultatifs.
+
+## Vérifier une restauration isolée
+
+Préparer une archive de test avec des comptes et morceaux fictifs. Conserver ensemble le dump MariaDB, le stockage persistant, la configuration privée contenant la clé d’application et l’identifiant de l’image correspondante. Vérifier les sommes d’intégrité avant l’import. Une sauvegarde de la base serveur couvre les données synchronisées. Les bibliothèques invitées et les modifications locales en attente restent sur les appareils.
+
+Le script `deploy/backup.sh` attend un conteneur `lyricflow` et un répertoire contenant `config/production.env` et `data/storage`. Avec le volume nommé présenté dans ce guide, constituer l’archive à partir du volume et du fichier `.env.production`.
+
+Créer un schéma vide `lyricflow_restore_recette` et un compte MariaDB limité à ce schéma. Pour une archive produite par `deploy/backup.sh`, exécuter `sh deploy/restore-check.sh ARCHIVE CONTENEUR_MARIADB COMPTE_RECETTE lyricflow_restore_recette` avec le mot de passe du compte de recette dans `LF_DB_PASSWORD`. Le script contrôle les sommes et l’état du schéma avant l’import. Pour une autre archive, importer le dump dans ce même schéma dédié avec le client MariaDB.
+
+Préparer un stockage distinct pour le conteneur de recette. Récupérer les fichiers persistants de l’archive dans ce stockage et laisser le conteneur initialiser ses propres répertoires de sessions et de cache. Dans une copie privée de la configuration, conserver `APP_KEY`, renseigner l’accès MariaDB du compte de recette et appliquer les réglages ci-dessous pour un accès HTTP sur loopback.
+
+```dotenv
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://localhost:18081
+DB_CONNECTION=mariadb
+DB_DATABASE=lyricflow_restore_recette
+DB_USERNAME=lyricflow_restore
+DB_URL=
+LYRICFLOW_ACCOUNTS_ENABLED=true
+LYRICFLOW_EMAIL_ENABLED=false
+MAIL_MAILER=array
+SESSION_DRIVER=file
+SESSION_COOKIE=lyricflow_restore_recette
+SESSION_DOMAIN=null
+SESSION_SECURE_COOKIE=false
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+STRIPE_DONATION_URL=
+STRIPE_DONATION_PAYMENT_LINK_ID=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+```
+
+Remplacer `DB_USERNAME` par le compte de recette si son nom diffère, puis vérifier sa configuration avec `php deploy/check-restore-config.php FICHIER_ENV lyricflow_restore_recette COMPTE_RECETTE`. On peut exécuter ce contrôle dans l’image restaurée avec `--entrypoint php`, en montant la copie privée en lecture seule. La valeur HTTPS d’`APP_URL` satisfait le contrôle au démarrage.
+
+Lancer le second conteneur avec l’image archivée, le stockage restauré et la configuration validée. Publier le port avec `-p 127.0.0.1:18081:8080` et ouvrir `http://127.0.0.1:18081` depuis l’hôte ou un tunnel SSH réservé à l’opérateur. Réserver `SESSION_SECURE_COOKIE=false` à cette instance HTTP sur loopback.
+
+Se connecter avec les comptes de test. Vérifier les rôles, la bibliothèque privée et ses brouillons dans un profil navigateur neuf, les réglages, les publications et leurs révisions, les notes et la modération. Vérifier dans la base le contenu de toutes les tables migrées, y compris les dons si l’instance les utilise. Consigner le résultat applicatif, puis arrêter l’instance de recette. Voir le [compte rendu de la restauration de test](RECETTE_FIABILITE.md#restauration-sur-une-instance-isolée).
