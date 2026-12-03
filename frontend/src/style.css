@@ -32,12 +32,20 @@
     color: var(--muted);
 }
 .account-google {
-    display: block;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
     color: var(--text);
     padding: 0.75rem;
     text-align: center;
     border: 1px solid var(--border);
     border-radius: 9px;
+}
+.account-google-icon {
+    width: 1.2rem;
+    height: 1.2rem;
+    flex: none;
 }
 .profile-controls {
     display: flex;
