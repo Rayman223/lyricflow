@@ -98,3 +98,60 @@ test('restores focus after cancelling or confirming a deletion', async ({ page }
     await expect(open).toHaveCount(0)
     await expect(page.getByRole('button', { name: '+ New song', exact: true })).toBeFocused()
 })
+
+test('announces a deletion failure inside the dialog and lets the user retry', async ({ page }) => {
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await page.evaluate(() => {
+        const remove = IDBObjectStore.prototype.delete
+        IDBObjectStore.prototype.delete = function (key) {
+            if (this.name === 'songs') {
+                IDBObjectStore.prototype.delete = remove
+                throw new DOMException('Test deletion failure', 'UnknownError')
+            }
+            return remove.call(this, key)
+        }
+    })
+    await page.getByRole('button', { name: `Delete ${title}`, exact: true }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Delete this song?', exact: true })
+    const confirm = dialog.getByRole('button', { name: 'Delete song', exact: true })
+
+    await page.keyboard.press('Tab')
+    await expect(confirm).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog.getByRole('alert')).toHaveText(
+        'Could not update the library on this device. Try again.',
+    )
+    await expect(page.locator('.song-card')).toHaveCount(1)
+    await expect(confirm).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('button', { name: '+ New song', exact: true })).toBeFocused()
+})
+
+test('returns focus to New song when another tab removes the delete trigger', async ({
+    page,
+    context,
+}) => {
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await page.getByRole('button', { name: `Delete ${title}`, exact: true }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Delete this song?', exact: true })
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+
+    const other = await context.newPage()
+    try {
+        await other.goto('/')
+        await other.getByRole('button', { name: `Delete ${title}`, exact: true }).click()
+        await other.getByRole('button', { name: 'Delete song', exact: true }).click()
+        await expect(other.locator('.song-card')).toHaveCount(0)
+
+        await page.bringToFront()
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await expect(page.locator('.song-card')).toHaveCount(0)
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+        await expect(page.getByRole('button', { name: '+ New song', exact: true })).toBeFocused()
+    } finally {
+        await other.close()
+    }
+})

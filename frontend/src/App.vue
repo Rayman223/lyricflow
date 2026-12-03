@@ -427,7 +427,7 @@ const error = ref(''),
 const savedState = ref<'saved' | 'pending' | 'error'>('saved')
 const saving = ref(false)
 const online = ref(navigator.onLine)
-const deleting = ref<{ song: Song; trigger: HTMLButtonElement }>()
+const deleting = ref<{ song: Song; trigger: HTMLButtonElement; failed?: boolean }>()
 const newSongButton = ref<HTMLButtonElement>()
 const updateBusy = ref(false),
     updateActivated = ref(false),
@@ -974,22 +974,25 @@ function openReader(song: Song) {
     reading.value = structuredClone(toRaw(song))
     screen.value = 'reader'
 }
-const remove = localAction(async () => {
-    if (profileSwitching.value) return
+async function dismissDelete() {
     const target = deleting.value
+    if (!target) return
+    deleting.value = undefined
+    await nextTick()
+    if (!target.trigger.isConnected) newSongButton.value?.focus()
+}
+const remove = localAction(async () => {
+    const target = deleting.value
+    if (profileSwitching.value || !library || !target) return
+    target.failed = false
     try {
-        if (library && target) {
-            await library.remove(target.song.id)
-            await refresh()
-            if (deleting.value === target) {
-                deleting.value = undefined
-                await nextTick()
-                if (!target.trigger.isConnected) newSongButton.value?.focus()
-            }
-            scheduleSync()
-        }
+        await library.remove(target.song.id)
+        await refresh()
+        if (deleting.value === target) await dismissDelete()
+        scheduleSync()
     } catch {
-        error.value = t('storageError')
+        if (deleting.value === target) target.failed = true
+        else error.value = t('deleteError')
     }
 })
 const discard = localAction(async (id: string) => {
@@ -1527,12 +1530,15 @@ onBeforeUnmount(() => {
             :label="t('deleteTitle')"
             :return-focus="deleting.trigger"
             :inert="updateBusy"
-            @dismiss="deleting = undefined"
+            @dismiss="dismissDelete"
         >
             <h2>{{ t('deleteTitle') }}</h2>
             <p>{{ t('deleteHint') }}</p>
+            <p v-if="deleting.failed" class="notice error" role="alert">
+                {{ t('deleteError') }}
+            </p>
             <div class="actions">
-                <button @click="deleting = undefined">{{ t('cancel') }}</button>
+                <button @click="dismissDelete">{{ t('cancel') }}</button>
                 <button class="danger" @click="remove">{{ t('confirmDelete') }}</button>
             </div>
         </ModalDialog>
