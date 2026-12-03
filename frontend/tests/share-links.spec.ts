@@ -243,9 +243,15 @@ test('a delayed clipboard failure cannot cover timed or manual public reading', 
     }
     await share.click()
     await page.evaluate(() => (window as any).rejectClipboard())
-    await expect(page.getByLabel('Copy this link manually')).toHaveValue(
-        `${baseURL}/#song=${publication.id}`,
-    )
+    const manualLink = dialog.getByLabel('Copy this link manually')
+    await expect(manualLink).toHaveValue(`${baseURL}/#song=${publication.id}`)
+    await expect(manualLink).toBeFocused()
+
+    await dialog.getByRole('button', { name: 'Copy public link', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(share).toBeFocused()
+    await page.evaluate(() => (window as any).rejectClipboard())
+    await expect(dialog).toBeHidden()
 })
 
 test('ignores delayed public loads after another link and after leaving the reader', async ({
