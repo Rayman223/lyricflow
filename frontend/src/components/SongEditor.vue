@@ -13,6 +13,7 @@ import {
 import { validSettings } from '../domain/song'
 import { parseLyrics } from '../domain/parser'
 import { t, diagnostic } from '../i18n/en'
+import ModalDialog from './ModalDialog.vue'
 import TimingFields from './TimingFields.vue'
 import TapTempo from './TapTempo.vue'
 import { textareaCaret } from './textareaCaret'
@@ -39,7 +40,6 @@ const model = ref(structuredClone(toRaw(props.song)))
 model.value.musicLinks ??= {}
 const textarea = ref<HTMLTextAreaElement>()
 const tool = ref<'section' | 'line' | 'block' | 'pause' | null>(null)
-const toolDialog = ref<HTMLElement>()
 const section = ref('Verse'),
     tempo = ref(''),
     lineDuration = ref(''),
@@ -214,7 +214,7 @@ function read() {
     }
     emit('read', { ...snapshot(), musicLinks: cleanMusicLinks(model.value.musicLinks) })
 }
-async function openTool(value: typeof tool.value) {
+function openTool(value: typeof tool.value) {
     selection.value = {
         start: textarea.value?.selectionStart ?? model.value.lyrics.length,
         end: textarea.value?.selectionEnd ?? model.value.lyrics.length,
@@ -224,8 +224,6 @@ async function openTool(value: typeof tool.value) {
     tempo.value = ''
     lineDuration.value = ''
     lineUnit.value = 'bars'
-    await nextTick()
-    toolDialog.value?.querySelector<HTMLElement>('input, select')?.focus()
 }
 async function insert() {
     const text = model.value.lyrics
@@ -459,72 +457,58 @@ async function insert() {
                     {{ t('read') }} <span aria-hidden="true">→</span>
                 </button>
             </div>
-            <div
-                v-if="tool"
-                class="modal-shade"
-                @click.self="closeTool"
-                @keydown.esc.stop.prevent="closeTool"
-            >
-                <section
-                    ref="toolDialog"
-                    role="dialog"
-                    aria-modal="true"
-                    :aria-label="t('insert')"
-                    class="modal"
+            <ModalDialog v-if="tool" :label="t('insert')" @dismiss="closeTool">
+                <h2>{{ t('insert') }}</h2>
+                <label v-if="tool === 'section'"
+                    >{{ t('section')
+                    }}<select v-model="section">
+                        <option value="Intro">{{ t('sectionIntro') }}</option>
+                        <option value="Verse">{{ t('verse') }}</option>
+                        <option value="Pre-Chorus">{{ t('preChorus') }}</option>
+                        <option value="Chorus">{{ t('chorus') }}</option>
+                        <option value="Bridge">{{ t('bridge') }}</option>
+                        <option value="Solo">{{ t('solo') }}</option>
+                        <option value="Outro">{{ t('outro') }}</option>
+                    </select></label
                 >
-                    <h2>{{ t('insert') }}</h2>
-                    <label v-if="tool === 'section'"
-                        >{{ t('section')
-                        }}<select v-model="section">
-                            <option value="Intro">{{ t('sectionIntro') }}</option>
-                            <option value="Verse">{{ t('verse') }}</option>
-                            <option value="Pre-Chorus">{{ t('preChorus') }}</option>
-                            <option value="Chorus">{{ t('chorus') }}</option>
-                            <option value="Bridge">{{ t('bridge') }}</option>
-                            <option value="Solo">{{ t('solo') }}</option>
-                            <option value="Outro">{{ t('outro') }}</option>
+                <template v-if="tool === 'line' || tool === 'block'"
+                    ><label
+                        >{{ t('optionalTempo') }}<input v-model="tempo" placeholder="80%" /></label
+                    ><label
+                        >{{ t('optionalDuration')
+                        }}<input v-model="lineDuration" inputmode="decimal" placeholder="2"
+                    /></label>
+                    <label
+                        >{{ t('unit')
+                        }}<select v-model="lineUnit">
+                            <option value="bars">{{ t('barUnit') }}</option>
+                            <option value="beats">{{ t('beatUnit') }}</option>
                         </select></label
                     >
-                    <template v-if="tool === 'line' || tool === 'block'"
-                        ><label
-                            >{{ t('optionalTempo')
-                            }}<input v-model="tempo" placeholder="80%" /></label
-                        ><label
-                            >{{ t('optionalDuration')
-                            }}<input v-model="lineDuration" inputmode="decimal" placeholder="2"
-                        /></label>
-                        <label
-                            >{{ t('unit')
-                            }}<select v-model="lineUnit">
-                                <option value="bars">{{ t('barUnit') }}</option>
-                                <option value="beats">{{ t('beatUnit') }}</option>
-                            </select></label
-                        >
-                        <p v-if="tool === 'block'">{{ t('blockHint') }}</p></template
-                    >
-                    <template v-if="tool === 'pause'"
-                        ><label
-                            >{{ t('value')
-                            }}<input
-                                v-model.number="duration"
-                                type="number"
-                                min="0.01"
-                                step="0.5" /></label
-                        ><label
-                            >{{ t('unit')
-                            }}<select v-model="unit">
-                                <option value="beats">{{ t('beatUnit') }}</option>
-                                <option value="bars">{{ t('barUnit') }}</option>
-                                <option value="seconds">{{ t('seconds') }}</option>
-                            </select></label
-                        ></template
-                    >
-                    <div class="actions">
-                        <button @click="closeTool">{{ t('cancel') }}</button
-                        ><button class="primary" @click="insert">{{ t('add') }}</button>
-                    </div>
-                </section>
-            </div>
+                    <p v-if="tool === 'block'">{{ t('blockHint') }}</p></template
+                >
+                <template v-if="tool === 'pause'"
+                    ><label
+                        >{{ t('value')
+                        }}<input
+                            v-model.number="duration"
+                            type="number"
+                            min="0.01"
+                            step="0.5" /></label
+                    ><label
+                        >{{ t('unit')
+                        }}<select v-model="unit">
+                            <option value="beats">{{ t('beatUnit') }}</option>
+                            <option value="bars">{{ t('barUnit') }}</option>
+                            <option value="seconds">{{ t('seconds') }}</option>
+                        </select></label
+                    ></template
+                >
+                <div class="actions">
+                    <button @click="closeTool">{{ t('cancel') }}</button
+                    ><button class="primary" @click="insert">{{ t('add') }}</button>
+                </div>
+            </ModalDialog>
         </fieldset>
     </section>
 </template>

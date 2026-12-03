@@ -242,6 +242,7 @@ export const en = {
     deleteHint:
         'The song and its draft will be removed. In an account profile, this deletion also syncs to your other devices.',
     confirmDelete: 'Delete song',
+    deleteError: 'Could not update the library on this device. Try again.',
     back: 'Back to library',
     save: 'Save song',
     saving: 'Saving…',

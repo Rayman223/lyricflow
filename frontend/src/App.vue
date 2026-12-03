@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, toRaw, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, toRaw, watch } from 'vue'
 import { useRegisterSW } from 'virtual:pwa-register/vue'
 import { newSong, type Song, type ReaderSettings } from './domain/song'
 import { validSettings } from './domain/song'
@@ -25,6 +25,7 @@ import { synchronize } from './accounts/sync'
 import { synchronizeSharing } from './community/sharing'
 import type { SyncEntry } from './storage/sync-types'
 import SongEditor from './components/SongEditor.vue'
+import ModalDialog from './components/ModalDialog.vue'
 import SharingStatus from './components/SharingStatus.vue'
 import Prompter from './components/Prompter.vue'
 import SharedPrompter from './components/SharedPrompter.vue'
@@ -426,7 +427,8 @@ const error = ref(''),
 const savedState = ref<'saved' | 'pending' | 'error'>('saved')
 const saving = ref(false)
 const online = ref(navigator.onLine)
-const deleting = ref<Song>()
+const deleting = ref<{ song: Song; trigger: HTMLButtonElement; failed?: boolean }>()
+const newSongButton = ref<HTMLButtonElement>()
 const updateBusy = ref(false),
     updateActivated = ref(false),
     updateDismissed = ref(false),
@@ -972,17 +974,25 @@ function openReader(song: Song) {
     reading.value = structuredClone(toRaw(song))
     screen.value = 'reader'
 }
+async function dismissDelete() {
+    const target = deleting.value
+    if (!target) return
+    deleting.value = undefined
+    await nextTick()
+    if (!target.trigger.isConnected) newSongButton.value?.focus()
+}
 const remove = localAction(async () => {
-    if (profileSwitching.value) return
+    const target = deleting.value
+    if (profileSwitching.value || !library || !target) return
+    target.failed = false
     try {
-        if (library && deleting.value) {
-            await library.remove(deleting.value.id)
-            await refresh()
-            deleting.value = undefined
-            scheduleSync()
-        }
+        await library.remove(target.song.id)
+        await refresh()
+        if (deleting.value === target) await dismissDelete()
+        scheduleSync()
     } catch {
-        error.value = t('storageError')
+        if (deleting.value === target) target.failed = true
+        else error.value = t('deleteError')
     }
 })
 const discard = localAction(async (id: string) => {
@@ -1292,7 +1302,9 @@ onBeforeUnmount(() => {
                         <h1>{{ t('library') }}</h1>
                         <p class="muted">{{ t('intro') }}</p>
                     </div>
-                    <button class="primary" @click="begin()">+ {{ t('newSong') }}</button>
+                    <button ref="newSongButton" class="primary" @click="begin()">
+                        + {{ t('newSong') }}
+                    </button>
                 </div>
                 <div class="library-meta">
                     <span>{{
@@ -1376,7 +1388,12 @@ onBeforeUnmount(() => {
                             ><button
                                 class="quiet"
                                 :aria-label="`${t('delete')} ${song.title}`"
-                                @click="deleting = song"
+                                @click="
+                                    deleting = {
+                                        song,
+                                        trigger: $event.currentTarget as HTMLButtonElement,
+                                    }
+                                "
                             >
                                 ×
                             </button>
@@ -1508,20 +1525,22 @@ onBeforeUnmount(() => {
                 ×
             </button>
         </p>
-        <div
+        <ModalDialog
             v-if="deleting"
+            :label="t('deleteTitle')"
+            :return-focus="deleting.trigger"
             :inert="updateBusy"
-            class="modal-shade"
-            @click.self="deleting = undefined"
+            @dismiss="dismissDelete"
         >
-            <section role="dialog" aria-modal="true" :aria-label="t('deleteTitle')" class="modal">
-                <h2>{{ t('deleteTitle') }}</h2>
-                <p>{{ t('deleteHint') }}</p>
-                <div class="actions">
-                    <button @click="deleting = undefined">{{ t('cancel') }}</button
-                    ><button class="danger" @click="remove">{{ t('confirmDelete') }}</button>
-                </div>
-            </section>
-        </div>
+            <h2>{{ t('deleteTitle') }}</h2>
+            <p>{{ t('deleteHint') }}</p>
+            <p v-if="deleting.failed" class="notice error" role="alert">
+                {{ t('deleteError') }}
+            </p>
+            <div class="actions">
+                <button @click="dismissDelete">{{ t('cancel') }}</button>
+                <button class="danger" @click="remove">{{ t('confirmDelete') }}</button>
+            </div>
+        </ModalDialog>
     </div>
 </template>

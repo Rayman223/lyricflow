@@ -5,6 +5,7 @@ import { accountGet, AccountError } from '../accounts/client'
 import { sharedContent, sharedSignature, type OwnedPublication } from '../community/model'
 import { loadPublicPrompter, publicationLink, type PublicPrompter } from '../community/links'
 import { t } from '../i18n/en'
+import ModalDialog from './ModalDialog.vue'
 
 const props = defineProps<{
     song: Song
@@ -19,6 +20,7 @@ const busy = ref(false),
     message = ref(''),
     failure = ref('')
 const manualUrl = ref('')
+const trigger = ref<HTMLButtonElement>()
 const localSignature = computed(() => sharedSignature(sharedContent(props.song)))
 const differs = computed(
     () =>
@@ -33,9 +35,7 @@ watch(
     () => props.disabled,
     (disabled) => {
         if (!disabled) return
-        copyRequest++
-        dialog.value = false
-        manualUrl.value = ''
+        dismiss()
     },
 )
 watch(
@@ -46,9 +46,7 @@ watch(
             current = false
         })
         publication.value = undefined
-        copyRequest++
-        dialog.value = false
-        manualUrl.value = ''
+        dismiss()
         failure.value = ''
         message.value = ''
         busy.value = false
@@ -94,6 +92,12 @@ watch(
     },
     { immediate: true },
 )
+function dismiss() {
+    copyRequest++
+    dialog.value = false
+    manualUrl.value = ''
+}
+
 async function copy() {
     const id = props.publicationId ?? publication.value?.id
     if (!id || props.disabled) return
@@ -123,41 +127,42 @@ function share() {
 
 <template>
     <div class="share-link">
-        <button class="quiet" :disabled="busy || disabled" @click="share">
+        <button ref="trigger" class="quiet" :disabled="busy || disabled" @click="share">
             {{ t('shareLink') }}
         </button>
         <span v-if="message" class="share-link-status" role="status">{{ message }}</span>
-        <Teleport to="body">
-            <div v-if="dialog" class="modal-shade" @click.self="dialog = false">
-                <section role="dialog" aria-modal="true" :aria-label="t('shareLink')" class="modal">
-                    <h2>{{ t('shareLink') }}</h2>
-                    <p v-if="failure" role="alert">{{ failure }}</p>
-                    <p v-else-if="differs">{{ t('sharePublicDifferences') }}</p>
-                    <p v-else-if="!publication && !publicationId">
-                        {{ t('sharePublicationRequired') }}
-                    </p>
-                    <label v-if="manualUrl"
-                        >{{ t('copyLinkManually') }}
-                        <input
-                            :value="manualUrl"
-                            readonly
-                            @focus="($event.target as HTMLInputElement).select()"
-                        />
-                    </label>
-                    <div class="actions">
-                        <button v-if="publication || publicationId" @click="copy">
-                            {{ t('copyPublicLink') }}
-                        </button>
-                        <button v-if="failure" :disabled="busy" @click="retryLoad">
-                            {{ t('retry') }}
-                        </button>
-                        <button v-if="accountId && !publicationId" @click="emit('publish')">
-                            {{ t('shareSong') }}
-                        </button>
-                        <button @click="dialog = false">{{ t('close') }}</button>
-                    </div>
-                </section>
+        <ModalDialog
+            v-if="dialog"
+            :label="t('shareLink')"
+            :return-focus="trigger"
+            @dismiss="dismiss"
+        >
+            <h2>{{ t('shareLink') }}</h2>
+            <p v-if="failure" role="alert">{{ failure }}</p>
+            <p v-else-if="differs">{{ t('sharePublicDifferences') }}</p>
+            <p v-else-if="!publication && !publicationId">
+                {{ t('sharePublicationRequired') }}
+            </p>
+            <label v-if="manualUrl"
+                >{{ t('copyLinkManually') }}
+                <input
+                    :value="manualUrl"
+                    readonly
+                    @focus="($event.target as HTMLInputElement).select()"
+                />
+            </label>
+            <div class="actions">
+                <button v-if="publication || publicationId" @click="copy">
+                    {{ t('copyPublicLink') }}
+                </button>
+                <button v-if="failure" :disabled="busy" @click="retryLoad">
+                    {{ t('retry') }}
+                </button>
+                <button v-if="accountId && !publicationId" @click="emit('publish')">
+                    {{ t('shareSong') }}
+                </button>
+                <button @click="dismiss">{{ t('close') }}</button>
             </div>
-        </Teleport>
+        </ModalDialog>
     </div>
 </template>
