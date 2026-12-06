@@ -375,7 +375,7 @@ test('schedules animation frames only while the prompter transport runs', async 
     })
     const frameCount = () => page.evaluate(() => Number(document.body.dataset.frames))
     const button = (name: string) => page.getByRole('button', { name, exact: true })
-    await page.clock.pauseAt(new Date('2026-10-19T12:00:10Z'))
+    await page.clock.pauseAt(new Date('2026-10-19T12:01:00Z'))
     const expectIdle = async () => {
         const previous = await frameCount()
         await page.clock.runFor(250)
