@@ -38,7 +38,7 @@ test('creates visual scores, retains incomplete drafts and supports independent 
     await page.getByRole('button', { name: 'New arrangement' }).click()
     const workspace = page.getByRole('dialog', { name: 'Score workspace' })
     await expect(workspace).toBeVisible()
-    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
     await workspace.getByLabel('Arrangement name', { exact: true }).fill('Guitar study')
     await workspace.getByLabel('Arrangement tempo').click()
     await expect(workspace.getByRole('button', { name: 'Play / resume' })).toBeDisabled()
@@ -72,7 +72,7 @@ test('creates visual scores, retains incomplete drafts and supports independent 
 
 async function notePoint(symbol: Locator) {
     return symbol.evaluate(async (element) => {
-        // Center the glyph outside the sticky heading and let Chromium commit the scroll.
+        // Center the glyph in the scrollable score area and let Chromium commit the scroll.
         element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
         await new Promise<void>((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -105,6 +105,20 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
         )
         expect(new Set(rows).size).toBe(1)
     }
+    expect(
+        await workspace
+            .locator('.score-entry-actions button:not(:disabled)')
+            .evaluateAll((buttons) =>
+                buttons.every((button) => {
+                    const { x, y, width, height } = button.getBoundingClientRect()
+                    return (
+                        document
+                            .elementFromPoint(x + width / 2, y + height / 2)
+                            ?.closest('button') === button
+                    )
+                }),
+            ),
+    ).toBe(true)
     await expect(host).toHaveAttribute('aria-busy', 'false')
 
     const quarter = workspace.getByRole('button', { name: 'Quarter note', exact: true })
@@ -129,7 +143,7 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await touch.detach()
 
-    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
     const events = workspace.locator('.score-events').getByRole('button')
     await expect(events).toHaveCount(5)
     await expect(events.nth(0)).toContainText('Rest')
@@ -143,16 +157,23 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await workspace.getByRole('button', { name: 'Redo', exact: true }).click()
     await expect(events).toHaveCount(5)
 
-    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
     await workspace.getByRole('button', { name: 'Select', exact: true }).click()
+    await page.setViewportSize({ width: 320, height: 540 })
     await expect(host).toHaveAttribute('aria-busy', 'false')
     const note = await notePoint(host.locator('svg text').filter({ hasText: '' }).first())
     await page.mouse.move(note.x, note.y)
     await page.mouse.down()
     await page.mouse.move(note.x + 20, note.y + 9, { steps: 4 })
     await expect(workspace.locator('.score-note-preview')).toContainText('G4')
+    const scrollDelta = await workspace.locator('.score-layout').evaluate((body) => {
+        const previous = body.scrollTop
+        body.scrollTop += previous >= 12 ? -12 : 12
+        return body.scrollTop - previous
+    })
+    expect(Math.abs(scrollDelta)).toBeGreaterThan(0)
     await page.mouse.up()
-    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
     await expect(events.nth(1)).toContainText(/G4.*1\/4/)
 
     await workspace.getByRole('button', { name: 'Back to song' }).click()
@@ -161,7 +182,7 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await page.reload()
     await page.getByRole('button', { name: 'Continue editing', exact: true }).click()
     await page.getByRole('button', { name: /Arrangement · 1 tracks/ }).click()
-    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
     await expect(events.nth(1)).toContainText(/G4.*1\/4/)
     await expect(events.nth(2)).toContainText(/D5.*1\/8.*③/)
 })
@@ -220,6 +241,7 @@ test('renders and plays five tracks, separates visibility and sound, loops and r
     await expect.poll(peak).toBeGreaterThan(0.00001)
     await workspace.getByRole('button', { name: 'Pause', exact: true }).click()
     await expect.poll(peak).toBeLessThan(0.00001)
+    await workspace.getByRole('button', { name: 'Playback options' }).click()
     await workspace.getByText('Visible tracks and sound', { exact: true }).click()
     const mix = workspace.locator('.score-mix-row')
     await expect(mix).toHaveCount(5)
@@ -261,9 +283,23 @@ test('renders and plays five tracks, separates visibility and sound, loops and r
     await workspace.getByRole('button', { name: 'Stop', exact: true }).click()
     await expect.poll(peak).toBeLessThan(0.00001)
     await workspace.getByText('Visible tracks and sound', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Playback options' }).click()
     for (const width of [320, 820, 1280]) {
-        await page.setViewportSize({ width, height: 900 })
+        await page.setViewportSize({ width, height: width === 320 ? 500 : 900 })
         expect(await workspace.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+        if (width === 320) {
+            const layout = workspace.locator('.score-layout')
+            await expect
+                .poll(() => layout.evaluate((body) => body.scrollHeight - body.clientHeight))
+                .toBeGreaterThan(0)
+            await layout.evaluate((body) => (body.scrollTop = body.scrollHeight))
+            expect(await layout.evaluate((body) => body.scrollTop)).toBeGreaterThan(0)
+            await expect(play).toBeInViewport()
+            const options = workspace.getByRole('button', { name: 'Playback options' })
+            await options.click()
+            await expect(workspace.getByLabel('Play from measure')).toBeInViewport()
+            await options.click()
+        }
         await page.screenshot({ path: testInfo.outputPath(`score-${width}.png`) })
         await workspace
             .locator('.score-paper')
@@ -349,7 +385,7 @@ test('keeps score edits visible after a device quota failure and retries the lat
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
     const w = page.getByRole('dialog', { name: 'Score workspace' })
-    await w.getByText('Detailed editing', { exact: true }).click()
+    await w.getByRole('button', { name: 'Tools', exact: true }).click()
     await w.getByLabel('Arrangement tempo').fill('85')
     await w.getByLabel('Arrangement name', { exact: true }).click()
     await expect(w.getByRole('status').filter({ hasText: /Could not save/ })).toBeVisible()
@@ -364,7 +400,7 @@ test('keeps score edits visible after a device quota failure and retries the lat
     await page.reload()
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks · 86 BPM/ }).click()
-    await page.getByText('Detailed editing', { exact: true }).click()
+    await page.getByRole('button', { name: 'Tools', exact: true }).click()
     await expect(page.getByLabel('Arrangement tempo')).toHaveValue('86')
 })
 
@@ -412,7 +448,7 @@ async function memberSong(page: Page) {
 async function changeTempo(page: Page, tempo: number) {
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
-    await page.getByText('Detailed editing', { exact: true }).click()
+    await page.getByRole('button', { name: 'Tools', exact: true }).click()
     await page.getByLabel('Arrangement tempo').fill(String(tempo))
     await page.getByRole('button', { name: 'Back to song' }).click()
     await page.getByRole('button', { name: 'Save song', exact: true }).click()
@@ -511,7 +547,7 @@ test('publishes an instrumental, reads and copies it, and protects a private ada
     await expect(page.locator('.song-open')).toHaveCount(2)
     await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
-    await page.getByText('Detailed editing', { exact: true }).click()
+    await page.getByRole('button', { name: 'Tools', exact: true }).click()
     await page.getByLabel('Arrangement tempo').fill('80')
     await page.getByRole('button', { name: 'Back to song' }).click()
     await page.getByRole('button', { name: 'Save song', exact: true }).click()
@@ -552,7 +588,7 @@ test('edits piano chords and voices, bass tablature, drum triplets and passage c
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
     const w = page.getByRole('dialog', { name: 'Score workspace' })
-    await w.getByText('Detailed editing', { exact: true }).click()
+    await w.getByRole('button', { name: 'Tools', exact: true }).click()
     await w
         .getByRole('combobox', { name: 'Selected track', exact: true })
         .selectOption({ value: '3' })
@@ -606,6 +642,11 @@ test('edits piano chords and voices, bass tablature, drum triplets and passage c
         w.getByRole('combobox', { name: 'Measure', exact: true }).locator('option'),
     ).toHaveCount(2)
     await expect(w.getByText(/Musical errors/)).toHaveCount(0)
+
+    await page.setViewportSize({ width: 1360, height: 900 })
+    const paper = (await w.locator('.score-paper').boundingBox())!
+    const tools = (await w.locator('.score-tools').boundingBox())!
+    expect(paper.x + paper.width).toBeLessThan(tools.x)
 })
 
 test('adds the corresponding voice to a new measure when earlier measures already have four', async ({
@@ -615,7 +656,7 @@ test('adds the corresponding voice to a new measure when earlier measures alread
     await page.getByRole('button', { name: 'New song' }).click()
     await page.getByRole('button', { name: 'New arrangement' }).click()
     const workspace = page.getByRole('dialog', { name: 'Score workspace' })
-    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
     const addVoice = workspace.getByRole('button', { name: 'Add voice', exact: true })
     const voice = workspace.getByRole('combobox', { name: 'Voice', exact: true })
     for (let index = 1; index < 4; index++) {

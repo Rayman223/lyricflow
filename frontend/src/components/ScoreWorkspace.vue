@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, toRaw, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, toRaw, useId, watch } from 'vue'
 import {
     addBar,
     arrangementErrors,
@@ -56,6 +56,11 @@ const localError = ref(''),
     dots = ref<0 | 1 | 2>(0),
     triplet = ref(false)
 const tool = ref<NoteTool | null>(null)
+type ScorePanel = 'editing' | 'playback'
+const panel = ref<ScorePanel>()
+const layout = ref<HTMLElement>()
+const toolsId = useId()
+const transport = ref<HTMLElement>()
 const palette = [
     { duration: 1, glyph: '' },
     { duration: 2, glyph: '' },
@@ -292,6 +297,10 @@ function pitchLabel(n: ScoreNote) {
         return s.drums[n.pitch as keyof typeof s.drums] ?? n.pitch
     return pitchName(n.pitch) + (n.string ? ` · ${n.string}:${n.fret}` : '') + (n.tie ? ' ⌒' : '')
 }
+function togglePanel(next: ScorePanel) {
+    panel.value = panel.value === next ? undefined : next
+    if (panel.value) layout.value?.scrollTo(0, 0)
+}
 function chooseTool(value: NoteTool | null) {
     tool.value = value
     localError.value = ''
@@ -354,376 +363,456 @@ watch(
         fullscreen
         @dismiss="emit('close')"
     >
-        <div class="screen-heading">
-            <h1>{{ a.name || s.untitled }}</h1>
-            <div class="score-heading-actions">
-                <button v-if="!readonly" :aria-pressed="!tool" @click="chooseTool(null)">
-                    {{ s.selectNotes }}
-                </button>
-                <button @click="emit('close')">{{ s.back }}</button>
-            </div>
-        </div>
-        <p v-if="status" role="status" class="save-status">{{ status }}</p>
-        <p v-if="localError" class="notice error" role="alert">{{ localError }}</p>
-        <div v-if="!readonly" class="score-entry">
-            <div class="score-entry-buttons">
-                <div
-                    v-for="isTriplet in [false, true]"
-                    :key="String(isTriplet)"
-                    role="group"
-                    :aria-label="isTriplet ? s.tripletNotes : s.noteDurations"
-                    class="score-palette"
-                >
+        <header class="score-toolbar">
+            <div class="score-heading">
+                <div class="score-heading-text">
+                    <h1 :title="a.name || s.untitled">{{ a.name || s.untitled }}</h1>
+                    <p v-if="status" role="status" class="score-save-status" :title="status">
+                        {{ status }}
+                    </p>
+                </div>
+                <div class="score-heading-actions">
+                    <div ref="transport" class="score-transport-target" />
                     <button
-                        v-for="{ duration: d, glyph } in palette"
-                        :key="d"
-                        :aria-pressed="tool?.duration === d && tool.triplet === isTriplet"
-                        :aria-label="
-                            isTriplet ? s.tripletDuration(s.durationNames[d]) : s.durationNames[d]
-                        "
-                        :title="
-                            isTriplet ? s.tripletDuration(s.durationNames[d]) : s.durationNames[d]
-                        "
-                        @click="chooseTool({ duration: d, triplet: isTriplet })"
+                        class="score-icon-button"
+                        :aria-label="s.back"
+                        :title="s.back"
+                        @click="emit('close')"
                     >
-                        <span class="score-note-glyph" aria-hidden="true">{{ glyph }}</span>
-                        <span v-if="isTriplet" class="score-tuplet" aria-hidden="true">3</span>
+                        <span aria-hidden="true">←</span>
+                        <span class="score-button-label">{{ s.back }}</span>
                     </button>
                 </div>
             </div>
-            <p class="score-entry-hint">{{ tool ? s.placeHint : s.selectHint }}</p>
-            <div class="score-entry-actions">
-                <button :disabled="!past.length" @click="history()">{{ s.undo }}</button>
-                <button :disabled="!future.length" @click="history(true)">{{ s.redo }}</button>
-                <button @click="appendMeasure">{{ s.addMeasure }}</button>
-            </div>
-        </div>
-        <details v-if="!readonly" class="score-tools">
-            <summary>{{ s.editTools }}</summary>
-            <div class="field-grid">
-                <label
-                    >{{ s.name
-                    }}<input
-                        :value="a.name"
-                        maxlength="200"
-                        @input="
-                            commit((next) => {
-                                next.name = ($event.target as HTMLInputElement).value
-                            })
-                        "
-                /></label>
-                <label
-                    >{{ s.tempo
-                    }}<input
-                        :value="a.tempo"
-                        type="number"
-                        min="20"
-                        max="300"
-                        @input="
-                            commit((next) => {
-                                next.tempo = Number(($event.target as HTMLInputElement).value)
-                            })
-                        "
-                /></label>
-                <label
-                    >{{ s.beats
-                    }}<input
-                        :value="a.numerator"
-                        type="number"
-                        min="1"
-                        max="32"
-                        @change="
-                            commit((next) => {
-                                next.numerator = Number(($event.target as HTMLInputElement).value)
-                            })
-                        "
-                /></label>
-                <label
-                    >{{ s.beatUnit
-                    }}<select
-                        :value="a.denominator"
-                        @change="
-                            commit((next) => {
-                                next.denominator = Number(
-                                    ($event.target as HTMLSelectElement).value,
-                                ) as Arrangement['denominator']
-                            })
-                        "
+            <div v-if="!readonly" class="score-entry">
+                <div class="score-entry-buttons">
+                    <div
+                        v-for="isTriplet in [false, true]"
+                        :key="String(isTriplet)"
+                        role="group"
+                        :aria-label="isTriplet ? s.tripletNotes : s.noteDurations"
+                        class="score-palette"
                     >
-                        <option v-for="d in [2, 4, 8, 16]" :key="d">{{ d }}</option>
-                    </select></label
-                >
-                <label
-                    >{{ s.key
-                    }}<select
-                        :value="a.key"
-                        @change="
-                            commit((next) => {
-                                next.key = Number(($event.target as HTMLSelectElement).value)
-                            })
-                        "
-                    >
-                        <option
-                            v-for="(key, i) in a.mode === 'minor' ? s.minorKeys : s.keys"
-                            :key="key"
-                            :value="i - 7"
+                        <button
+                            v-for="{ duration: d, glyph } in palette"
+                            :key="d"
+                            :aria-pressed="tool?.duration === d && tool.triplet === isTriplet"
+                            :aria-label="
+                                isTriplet
+                                    ? s.tripletDuration(s.durationNames[d])
+                                    : s.durationNames[d]
+                            "
+                            :title="
+                                isTriplet
+                                    ? s.tripletDuration(s.durationNames[d])
+                                    : s.durationNames[d]
+                            "
+                            @click="chooseTool({ duration: d, triplet: isTriplet })"
                         >
-                            {{ key }}
-                        </option>
-                    </select></label
-                >
-                <label
-                    >{{ s.keyMode
-                    }}<select
-                        :value="a.mode ?? 'major'"
-                        @change="
-                            commit((next) => {
-                                next.mode = ($event.target as HTMLSelectElement).value as
-                                    'major' | 'minor'
-                            })
-                        "
+                            <span class="score-note-glyph" aria-hidden="true">{{ glyph }}</span>
+                            <span v-if="isTriplet" class="score-tuplet" aria-hidden="true">3</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="score-entry-actions">
+                    <button :aria-pressed="!tool" @click="chooseTool(null)">
+                        {{ s.selectNotes }}
+                    </button>
+                    <button
+                        class="score-icon-button"
+                        :aria-label="s.undo"
+                        :title="s.undo"
+                        :disabled="!past.length"
+                        @click="history()"
                     >
-                        <option value="major">{{ s.major }}</option>
-                        <option value="minor">{{ s.minor }}</option>
-                    </select></label
-                >
-            </div>
-            <div class="score-controls">
-                <label
-                    >{{ s.instrument
-                    }}<select v-model="instrument">
-                        <option v-for="i in instruments" :key="i" :value="i">
-                            {{ s.instruments[i] }}
-                        </option>
-                    </select></label
-                ><button @click="addTrack">
-                    {{ s.addTrack }}
-                </button>
-                <label v-if="track"
-                    >{{ s.track
-                    }}<select :value="ti" @change="chooseTrack">
-                        <option v-for="(t, i) in a.tracks" :key="t.id" :value="i">
-                            {{ t.name }}
-                        </option>
-                    </select></label
-                >
-                <label v-if="track"
-                    >{{ s.trackName
-                    }}<input
-                        :value="track.name"
-                        maxlength="200"
-                        @input="
-                            commit((next) => {
-                                next.tracks[ti]!.name = ($event.target as HTMLInputElement).value
-                            })
-                        " /></label
-                ><button v-if="track" @click="removeTrack">{{ s.deleteTrack }}</button>
-                <label v-if="staff"
-                    >{{ s.staff
-                    }}<select :value="si" @change="chooseStaff">
-                        <option v-for="(st, i) in track!.staves" :key="st.id" :value="i">
-                            {{ st.clef }}
-                        </option>
-                    </select></label
-                >
-                <label
-                    >{{ s.measure
-                    }}<select :value="bi" @change="chooseMeasure">
-                        <option v-for="(_, i) in a.bars" :key="i" :value="i">
-                            {{ i + 1 }}
-                        </option>
-                    </select></label
-                >
-                <label v-if="measure"
-                    >{{ s.voice
-                    }}<select :value="vi" @change="chooseVoice">
-                        <option v-for="(_, i) in measure.voices" :key="i" :value="i">
-                            {{ i + 1 }}
-                        </option>
-                    </select></label
-                ><button :disabled="!measure || measure.voices.length >= 4" @click="addVoice">
-                    {{ s.addVoice }}
-                </button>
-                <button v-if="vi > 0" @click="removeVoice">
-                    {{ s.deleteVoice }}
-                </button>
-            </div>
-            <div v-if="voice" class="score-events" :aria-label="s.events">
-                <button
-                    v-for="(e, i) in voice.events"
-                    :key="e.id"
-                    :aria-pressed="ei === i"
-                    @click="ei = i"
-                >
-                    {{ i + 1 }} ·
-                    {{ e.notes.length ? e.notes.map(pitchLabel).join(' + ') : s.rest }} · 1/{{
-                        e.duration
-                    }}{{ '.'.repeat(e.dots) }}{{ e.triplet ? ' ③' : '' }}
-                </button>
-                <p v-if="!voice.events.length">{{ s.emptyMeasure }}</p>
-            </div>
-            <div v-if="voice" class="score-controls">
-                <label
-                    >{{ s.duration
-                    }}<select v-model.number="duration">
-                        <option v-for="d in durations" :key="d" :value="d">1/{{ d }}</option>
-                    </select></label
-                >
-                <label
-                    >{{ s.dots
-                    }}<select v-model.number="dots">
-                        <option v-for="d in [0, 1, 2]" :key="d" :value="d">{{ d }}</option>
-                    </select></label
-                >
-                <label class="check-row"
-                    ><input v-model="triplet" type="checkbox" />{{ s.triplet }}</label
-                ><button :disabled="!event" @click="rhythm">{{ s.applyRhythm }}</button>
-                <template v-if="track?.instrument !== 'drums'">
-                    <label v-if="track?.instrument !== 'piano'"
-                        >{{ s.input
-                        }}<select v-model="inputMode">
-                            <option value="tab">{{ s.tab }}</option>
-                            <option value="pitch">{{ s.pitch }}</option>
-                        </select></label
+                        <span aria-hidden="true">↶</span>
+                    </button>
+                    <button
+                        class="score-icon-button"
+                        :aria-label="s.redo"
+                        :title="s.redo"
+                        :disabled="!future.length"
+                        @click="history(true)"
                     >
-                    <template v-if="inputMode === 'tab' && track?.instrument !== 'piano'"
-                        ><label
-                            >{{ s.string
-                            }}<select v-model.number="string">
-                                <option
-                                    v-for="(_, i) in tunings[
-                                        track!.instrument as 'guitar' | 'bass'
-                                    ]"
-                                    :key="i"
-                                    :value="i + 1"
-                                >
-                                    {{ i + 1 }}
-                                </option>
-                            </select></label
-                        ><label
-                            >{{ s.fret
-                            }}<input v-model.number="fret" type="number" min="0" max="24" /></label
-                    ></template>
-                    <template v-else
-                        ><label
-                            >{{ s.pitch
-                            }}<select v-model.number="noteName">
-                                <option
-                                    v-for="(n, i) in ['C', 'D', 'E', 'F', 'G', 'A', 'B']"
-                                    :key="n"
-                                    :value="[0, 2, 4, 5, 7, 9, 11][i]"
-                                >
-                                    {{ n }}
-                                </option>
-                            </select></label
-                        ><label
-                            >{{ s.octave
-                            }}<input
-                                v-model.number="octave"
-                                type="number"
-                                min="-1"
-                                max="9" /></label
-                        ><label
-                            >{{ s.accidental
-                            }}<select v-model.number="accidental">
-                                <option :value="-1">♭</option>
-                                <option :value="0">♮</option>
-                                <option :value="1">♯</option>
-                            </select></label
-                        ></template
+                        <span aria-hidden="true">↷</span>
+                    </button>
+                    <button
+                        class="score-icon-button"
+                        :aria-label="s.addMeasure"
+                        :title="s.addMeasure"
+                        @click="appendMeasure"
                     >
-                    <label class="check-row"
-                        ><input v-model="tie" type="checkbox" />{{ s.tie }}</label
+                        <span aria-hidden="true">+</span>
+                        <span class="score-button-label">{{ s.addMeasure }}</span>
+                    </button>
+                    <button
+                        :aria-expanded="panel === 'editing'"
+                        :aria-controls="toolsId"
+                        @click="togglePanel('editing')"
                     >
-                </template>
-                <label v-else
-                    >{{ s.drum
-                    }}<select v-model.number="drum">
-                        <option
-                            v-for="(name, pitch) in s.drums"
-                            :key="pitch"
-                            :value="Number(pitch)"
-                        >
-                            {{ name }}
-                        </option>
-                    </select></label
-                >
-                <button @click="insert()">{{ s.appendNote }}</button
-                ><button :disabled="!event" @click="insert(false, true)">
-                    {{ s.addChord }}</button
-                ><button :disabled="!event" @click="insert(false, false, true)">
-                    {{ s.insertNote }}</button
-                ><button :disabled="!event" @click="insert(true, false, true)">
-                    {{ s.insertRest }}</button
-                ><button @click="insert(true)">{{ s.appendRest }}</button>
-                <button @click="fillRests">{{ s.fillRests }}</button>
-                <button :disabled="!event" @click="removeEvent">
-                    {{ s.deleteEvent }}
-                </button>
+                        {{ s.tools }}
+                    </button>
+                </div>
             </div>
-            <ul v-if="event?.notes.length" class="plain-list">
-                <li v-for="(n, ni) in event.notes" :key="n.id">
-                    <span>{{ pitchLabel(n) }}</span
-                    ><label v-if="track?.instrument !== 'drums'" class="check-row"
-                        ><input
-                            :checked="n.tie"
-                            type="checkbox"
-                            @change="
+        </header>
+        <div
+            ref="layout"
+            class="score-layout"
+            :class="{ 'score-layout-with-tools': panel === 'editing' }"
+        >
+            <section
+                v-if="!readonly"
+                v-show="panel === 'editing'"
+                :id="toolsId"
+                :aria-label="s.editTools"
+                class="score-tools"
+            >
+                <h2>{{ s.arrangementSettings }}</h2>
+                <div class="field-grid">
+                    <label
+                        >{{ s.name
+                        }}<input
+                            :value="a.name"
+                            maxlength="200"
+                            @input="
                                 commit((next) => {
-                                    editVoice(next).events[ei]!.notes[ni]!.tie = (
-                                        $event.target as HTMLInputElement
-                                    ).checked
+                                    next.name = ($event.target as HTMLInputElement).value
                                 })
                             "
-                        />{{ s.tie }}</label
-                    ><button
-                        @click="
-                            commit((next) => {
-                                editVoice(next).events[ei]!.notes.splice(ni, 1)
-                            })
-                        "
+                    /></label>
+                    <label
+                        >{{ s.tempo
+                        }}<input
+                            :value="a.tempo"
+                            type="number"
+                            min="20"
+                            max="300"
+                            @input="
+                                commit((next) => {
+                                    next.tempo = Number(($event.target as HTMLInputElement).value)
+                                })
+                            "
+                    /></label>
+                    <label
+                        >{{ s.beats
+                        }}<input
+                            :value="a.numerator"
+                            type="number"
+                            min="1"
+                            max="32"
+                            @change="
+                                commit((next) => {
+                                    next.numerator = Number(
+                                        ($event.target as HTMLInputElement).value,
+                                    )
+                                })
+                            "
+                    /></label>
+                    <label
+                        >{{ s.beatUnit
+                        }}<select
+                            :value="a.denominator"
+                            @change="
+                                commit((next) => {
+                                    next.denominator = Number(
+                                        ($event.target as HTMLSelectElement).value,
+                                    ) as Arrangement['denominator']
+                                })
+                            "
+                        >
+                            <option v-for="d in [2, 4, 8, 16]" :key="d">{{ d }}</option>
+                        </select></label
                     >
-                        {{ s.deleteNote }}
+                    <label
+                        >{{ s.key
+                        }}<select
+                            :value="a.key"
+                            @change="
+                                commit((next) => {
+                                    next.key = Number(($event.target as HTMLSelectElement).value)
+                                })
+                            "
+                        >
+                            <option
+                                v-for="(key, i) in a.mode === 'minor' ? s.minorKeys : s.keys"
+                                :key="key"
+                                :value="i - 7"
+                            >
+                                {{ key }}
+                            </option>
+                        </select></label
+                    >
+                    <label
+                        >{{ s.keyMode
+                        }}<select
+                            :value="a.mode ?? 'major'"
+                            @change="
+                                commit((next) => {
+                                    next.mode = ($event.target as HTMLSelectElement).value as
+                                        'major' | 'minor'
+                                })
+                            "
+                        >
+                            <option value="major">{{ s.major }}</option>
+                            <option value="minor">{{ s.minor }}</option>
+                        </select></label
+                    >
+                </div>
+                <h2>{{ s.trackSettings }}</h2>
+                <div class="score-controls">
+                    <label
+                        >{{ s.instrument
+                        }}<select v-model="instrument">
+                            <option v-for="i in instruments" :key="i" :value="i">
+                                {{ s.instruments[i] }}
+                            </option>
+                        </select></label
+                    ><button @click="addTrack">
+                        {{ s.addTrack }}
                     </button>
-                </li>
-            </ul>
-            <div class="score-controls">
-                <button :disabled="a.bars.length < 2" @click="removeBar">
-                    {{ s.deleteMeasure }}</button
-                ><label
-                    >{{ s.copyFrom
-                    }}<input
-                        v-model.number="copyStart"
-                        type="number"
-                        min="1"
-                        :max="a.bars.length" /></label
-                ><label
-                    >{{ s.to
-                    }}<input
-                        v-model.number="copyEnd"
-                        type="number"
-                        min="1"
-                        :max="a.bars.length" /></label
-                ><button @click="duplicatePassage">{{ s.copyPassage }}</button>
+                    <label v-if="track"
+                        >{{ s.track
+                        }}<select :value="ti" @change="chooseTrack">
+                            <option v-for="(t, i) in a.tracks" :key="t.id" :value="i">
+                                {{ t.name }}
+                            </option>
+                        </select></label
+                    >
+                    <label v-if="track"
+                        >{{ s.trackName
+                        }}<input
+                            :value="track.name"
+                            maxlength="200"
+                            @input="
+                                commit((next) => {
+                                    next.tracks[ti]!.name = (
+                                        $event.target as HTMLInputElement
+                                    ).value
+                                })
+                            " /></label
+                    ><button v-if="track" @click="removeTrack">{{ s.deleteTrack }}</button>
+                    <label v-if="staff"
+                        >{{ s.staff
+                        }}<select :value="si" @change="chooseStaff">
+                            <option v-for="(st, i) in track!.staves" :key="st.id" :value="i">
+                                {{ st.clef }}
+                            </option>
+                        </select></label
+                    >
+                    <label
+                        >{{ s.measure
+                        }}<select :value="bi" @change="chooseMeasure">
+                            <option v-for="(_, i) in a.bars" :key="i" :value="i">
+                                {{ i + 1 }}
+                            </option>
+                        </select></label
+                    >
+                    <label v-if="measure"
+                        >{{ s.voice
+                        }}<select :value="vi" @change="chooseVoice">
+                            <option v-for="(_, i) in measure.voices" :key="i" :value="i">
+                                {{ i + 1 }}
+                            </option>
+                        </select></label
+                    ><button :disabled="!measure || measure.voices.length >= 4" @click="addVoice">
+                        {{ s.addVoice }}
+                    </button>
+                    <button v-if="vi > 0" @click="removeVoice">
+                        {{ s.deleteVoice }}
+                    </button>
+                </div>
+                <h2 v-if="voice">{{ s.noteSettings }}</h2>
+                <div v-if="voice" class="score-events" :aria-label="s.events">
+                    <button
+                        v-for="(e, i) in voice.events"
+                        :key="e.id"
+                        :aria-pressed="ei === i"
+                        @click="ei = i"
+                    >
+                        {{ i + 1 }} ·
+                        {{ e.notes.length ? e.notes.map(pitchLabel).join(' + ') : s.rest }} · 1/{{
+                            e.duration
+                        }}{{ '.'.repeat(e.dots) }}{{ e.triplet ? ' ③' : '' }}
+                    </button>
+                    <p v-if="!voice.events.length">{{ s.emptyMeasure }}</p>
+                </div>
+                <div v-if="voice" class="score-controls">
+                    <label
+                        >{{ s.duration
+                        }}<select v-model.number="duration">
+                            <option v-for="d in durations" :key="d" :value="d">1/{{ d }}</option>
+                        </select></label
+                    >
+                    <label
+                        >{{ s.dots
+                        }}<select v-model.number="dots">
+                            <option v-for="d in [0, 1, 2]" :key="d" :value="d">{{ d }}</option>
+                        </select></label
+                    >
+                    <label class="check-row"
+                        ><input v-model="triplet" type="checkbox" />{{ s.triplet }}</label
+                    ><button :disabled="!event" @click="rhythm">{{ s.applyRhythm }}</button>
+                    <template v-if="track?.instrument !== 'drums'">
+                        <label v-if="track?.instrument !== 'piano'"
+                            >{{ s.input
+                            }}<select v-model="inputMode">
+                                <option value="tab">{{ s.tab }}</option>
+                                <option value="pitch">{{ s.pitch }}</option>
+                            </select></label
+                        >
+                        <template v-if="inputMode === 'tab' && track?.instrument !== 'piano'"
+                            ><label
+                                >{{ s.string
+                                }}<select v-model.number="string">
+                                    <option
+                                        v-for="(_, i) in tunings[
+                                            track!.instrument as 'guitar' | 'bass'
+                                        ]"
+                                        :key="i"
+                                        :value="i + 1"
+                                    >
+                                        {{ i + 1 }}
+                                    </option>
+                                </select></label
+                            ><label
+                                >{{ s.fret
+                                }}<input
+                                    v-model.number="fret"
+                                    type="number"
+                                    min="0"
+                                    max="24" /></label
+                        ></template>
+                        <template v-else
+                            ><label
+                                >{{ s.pitch
+                                }}<select v-model.number="noteName">
+                                    <option
+                                        v-for="(n, i) in ['C', 'D', 'E', 'F', 'G', 'A', 'B']"
+                                        :key="n"
+                                        :value="[0, 2, 4, 5, 7, 9, 11][i]"
+                                    >
+                                        {{ n }}
+                                    </option>
+                                </select></label
+                            ><label
+                                >{{ s.octave
+                                }}<input
+                                    v-model.number="octave"
+                                    type="number"
+                                    min="-1"
+                                    max="9" /></label
+                            ><label
+                                >{{ s.accidental
+                                }}<select v-model.number="accidental">
+                                    <option :value="-1">♭</option>
+                                    <option :value="0">♮</option>
+                                    <option :value="1">♯</option>
+                                </select></label
+                            ></template
+                        >
+                        <label class="check-row"
+                            ><input v-model="tie" type="checkbox" />{{ s.tie }}</label
+                        >
+                    </template>
+                    <label v-else
+                        >{{ s.drum
+                        }}<select v-model.number="drum">
+                            <option
+                                v-for="(name, pitch) in s.drums"
+                                :key="pitch"
+                                :value="Number(pitch)"
+                            >
+                                {{ name }}
+                            </option>
+                        </select></label
+                    >
+                    <button @click="insert()">{{ s.appendNote }}</button
+                    ><button :disabled="!event" @click="insert(false, true)">
+                        {{ s.addChord }}</button
+                    ><button :disabled="!event" @click="insert(false, false, true)">
+                        {{ s.insertNote }}</button
+                    ><button :disabled="!event" @click="insert(true, false, true)">
+                        {{ s.insertRest }}</button
+                    ><button @click="insert(true)">{{ s.appendRest }}</button>
+                    <button @click="fillRests">{{ s.fillRests }}</button>
+                    <button :disabled="!event" @click="removeEvent">
+                        {{ s.deleteEvent }}
+                    </button>
+                </div>
+                <ul v-if="event?.notes.length" class="plain-list">
+                    <li v-for="(n, ni) in event.notes" :key="n.id">
+                        <span>{{ pitchLabel(n) }}</span
+                        ><label v-if="track?.instrument !== 'drums'" class="check-row"
+                            ><input
+                                :checked="n.tie"
+                                type="checkbox"
+                                @change="
+                                    commit((next) => {
+                                        editVoice(next).events[ei]!.notes[ni]!.tie = (
+                                            $event.target as HTMLInputElement
+                                        ).checked
+                                    })
+                                "
+                            />{{ s.tie }}</label
+                        ><button
+                            @click="
+                                commit((next) => {
+                                    editVoice(next).events[ei]!.notes.splice(ni, 1)
+                                })
+                            "
+                        >
+                            {{ s.deleteNote }}
+                        </button>
+                    </li>
+                </ul>
+                <h2>{{ s.measureSettings }}</h2>
+                <div class="score-controls">
+                    <button :disabled="a.bars.length < 2" @click="removeBar">
+                        {{ s.deleteMeasure }}</button
+                    ><label
+                        >{{ s.copyFrom
+                        }}<input
+                            v-model.number="copyStart"
+                            type="number"
+                            min="1"
+                            :max="a.bars.length" /></label
+                    ><label
+                        >{{ s.to
+                        }}<input
+                            v-model.number="copyEnd"
+                            type="number"
+                            min="1"
+                            :max="a.bars.length" /></label
+                    ><button @click="duplicatePassage">{{ s.copyPassage }}</button>
+                </div>
+            </section>
+            <div class="score-main">
+                <p v-if="localError" class="notice error" role="alert">{{ localError }}</p>
+                <p v-if="!readonly" class="score-entry-hint">
+                    {{ tool ? s.placeHint : s.selectHint }}
+                </p>
+                <details v-if="errors.length" class="score-errors notice error">
+                    <summary>{{ s.errors }} ({{ errors.length }})</summary>
+                    <ul>
+                        <li v-for="e in errors.slice(0, 100)" :key="e">{{ e }}</li>
+                    </ul>
+                </details>
+                <ScoreView
+                    :arrangement="a"
+                    :editable="!readonly"
+                    :editing-disabled="busy"
+                    :tool="tool"
+                    :selection="{ track: ti, staff: si, voice: vi }"
+                    :fret="fret"
+                    :drum="drum"
+                    :transport-target="transport"
+                    :show-options="panel === 'playback'"
+                    @select="selected"
+                    @edit="applyPointerEdit"
+                    @entry-error="localError = $event"
+                    @toggle-options="togglePanel('playback')"
+                />
             </div>
-        </details>
-        <ScoreView
-            :arrangement="a"
-            :editable="!readonly"
-            :editing-disabled="busy"
-            :tool="tool"
-            :selection="{ track: ti, staff: si, voice: vi }"
-            :fret="fret"
-            :drum="drum"
-            @select="selected"
-            @edit="applyPointerEdit"
-            @entry-error="localError = $event"
-        />
-        <details v-if="errors.length" class="notice error">
-            <summary>{{ s.errors }} ({{ errors.length }})</summary>
-            <ul>
-                <li v-for="e in errors.slice(0, 100)" :key="e">{{ e }}</li>
-            </ul>
-        </details>
+        </div>
     </ModalDialog>
 </template>

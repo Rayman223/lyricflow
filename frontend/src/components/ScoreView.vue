@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { AlphaTabApi, model, NotationElement, synth } from '@coderline/alphatab'
 import { alphaScore, prepareScoreMidi } from '../domain/alphaScore'
 import {
@@ -24,6 +24,8 @@ const props = defineProps<{
     arrangement: Arrangement
     editable?: boolean
     editingDisabled?: boolean
+    transportTarget?: HTMLElement
+    showOptions?: boolean
     tool?: NoteTool | null
     selection?: Pick<ScoreLocation, 'track' | 'staff' | 'voice'>
     fret?: number
@@ -33,8 +35,10 @@ const emit = defineEmits<{
     select: [track: number, staff: number, bar: number, voice: number, event: number]
     edit: [value: PointerEdit]
     entryError: [message: string]
+    toggleOptions: []
 }>()
 const host = ref<HTMLElement>()
+const optionsId = useId()
 const layoutReady = ref(false)
 const preview = ref<{ x: number; y: number; label: string; tab: boolean; valid: boolean }>()
 let renderedArrangement: Arrangement | undefined
@@ -45,6 +49,7 @@ interface Gesture {
     location: ScoreLocation
     x: number
     startY: number
+    startClientY: number
     headY?: number
     tool?: NoteTool
     clickedTick?: number
@@ -95,6 +100,7 @@ function hitTest(event: PointerEvent): Omit<Gesture, 'pointer'> | undefined {
             original,
             x: head ? head.x + head.w / 2 : point.x,
             startY: point.y,
+            startClientY: event.clientY,
             headY: head ? head.y + head.h / 2 : point.y,
         }
     }
@@ -110,6 +116,7 @@ function hitTest(event: PointerEvent): Omit<Gesture, 'pointer'> | undefined {
         clickedTick,
         x: entry ? timelineX(timeline, entry.tick) : point.x,
         startY: point.y,
+        startClientY: event.clientY,
     }
 }
 
@@ -158,15 +165,14 @@ function pointerDown(event: PointerEvent) {
 
 function pointerMove(event: PointerEvent) {
     if (!event.isPrimary) return
-    const point = sheetPoint(event)
-    if (!point) return
     if (gesture) {
-        if (!gesture.original || Math.abs(point.y - gesture.startY) >= 3)
-            positionNote(gesture, point.y)
+        const deltaY = event.clientY - gesture.startClientY
+        if (!gesture.original || Math.abs(deltaY) >= 3)
+            positionNote(gesture, gesture.startY + deltaY)
         else preview.value = undefined
     } else if (event.pointerType === 'mouse') {
         const target = hitTest(event)
-        if (target?.tool) positionNote(target, point.y)
+        if (target?.tool) positionNote(target, target.startY)
         else preview.value = undefined
     }
 }
@@ -174,17 +180,18 @@ function pointerMove(event: PointerEvent) {
 function pointerUp(event: PointerEvent) {
     if (event.pointerId !== gesture?.pointer) return
     const target = gesture
-    const point = sheetPoint(event)
     event.preventDefault()
     clearGesture()
-    if (!point || props.editingDisabled || renderedArrangement !== props.arrangement) return
+    if (props.editingDisabled || renderedArrangement !== props.arrangement) return
     const { location, original, form, tool, clickedTick } = target
     const hit = form.hit
-    if (original && hit && Math.abs(point.y - target.startY) < 3) {
+    // Keep the pitch stable if the sheet scrolls between moving and releasing.
+    const deltaY = event.clientY - target.startClientY
+    if (original && hit && Math.abs(deltaY) < 3) {
         emit('select', location.track, location.staff, location.bar, location.voice, hit.beat.index)
         return
     }
-    const pitch = positionNote(target, point.y)
+    const pitch = positionNote(target, target.startY + deltaY)
     preview.value = undefined
     if (!pitch) {
         emit('entryError', s.entryBlocked)
@@ -333,7 +340,7 @@ onMounted(() => {
             enableCursor: true,
             enableAnimatedBeatCursor: true,
             enableUserInteraction: !props.editable,
-            scrollElement: (host.value!.closest('.score-workspace') as HTMLElement) || 'html',
+            scrollElement: (host.value!.closest('.score-layout') as HTMLElement) || 'html',
         },
     })
     api.renderer.preRender.on(() => {
@@ -430,90 +437,130 @@ onBeforeUnmount(() => {
         :class="{ 'score-view-editable': editable, 'score-view-playing': playing }"
         :aria-label="s.reader"
     >
-        <div class="score-controls">
-            <button :disabled="!ready || !!errors.length" @click="play">
-                {{ playing ? s.pause : s.playResume }}
-            </button>
-            <button :disabled="!ready" @click="api?.stop()">{{ s.stop }}</button>
-            <label
-                >{{ s.goMeasure
-                }}<input
-                    v-model.number="currentBar"
-                    type="number"
-                    min="1"
-                    :max="arrangement.bars.length"
-                    @change="seek"
-            /></label>
-            <label
-                >{{ s.from
-                }}<input
-                    v-model.number="rangeStart"
-                    type="number"
-                    min="1"
-                    :max="arrangement.bars.length"
-            /></label>
-            <label
-                >{{ s.to
-                }}<input
-                    v-model.number="rangeEnd"
-                    type="number"
-                    min="1"
-                    :max="arrangement.bars.length"
-            /></label>
-            <label class="check-row"><input v-model="loop" type="checkbox" />{{ s.loop }}</label>
-            <label
-                >{{ s.zoom
-                }}<select v-model.number="zoom">
-                    <option v-for="z in [50, 75, 100, 125, 150, 200]" :key="z" :value="z">
-                        {{ z }}%
-                    </option>
-                </select></label
-            >
-            <label
-                >{{ s.notation
-                }}<select v-model="notation">
-                    <option value="both">{{ s.both }}</option>
-                    <option value="standard">{{ s.standard }}</option>
-                    <option value="tab">{{ s.tab }}</option>
-                </select></label
-            >
-        </div>
-        <details class="score-mixer">
-            <summary>{{ s.tracksAndSound }}</summary>
-            <p>{{ s.visibilityHint }}</p>
-            <div v-for="track in arrangement.tracks" :key="track.id" class="score-mix-row">
-                <strong>{{ track.name }}</strong>
-                <label class="check-row"
-                    ><input
-                        v-model="mixState(track.id).visible"
-                        type="checkbox"
-                        :disabled="
-                            mixState(track.id).visible &&
-                            arrangement.tracks.filter((t) => mixState(t.id).visible).length === 1
-                        "
-                    />{{ s.visible }}</label
+        <Teleport :to="transportTarget" :disabled="!transportTarget">
+            <div class="score-transport" role="group" :aria-label="s.playback">
+                <button
+                    class="score-icon-button score-transport-play"
+                    :disabled="!ready || !!errors.length"
+                    :aria-label="playing ? s.pause : s.playResume"
+                    :title="playing ? s.pause : s.playResume"
+                    @click="play"
                 >
-                <label class="check-row"
-                    ><input v-model="mixState(track.id).enabled" type="checkbox" />{{
-                        s.sound
-                    }}</label
+                    <span aria-hidden="true">{{ playing ? 'Ⅱ' : '▶' }}</span>
+                </button>
+                <button
+                    class="score-icon-button"
+                    :disabled="!ready"
+                    :aria-label="s.stop"
+                    :title="s.stop"
+                    @click="api?.stop()"
                 >
+                    <span aria-hidden="true">■</span>
+                </button>
+                <button
+                    class="score-icon-button"
+                    :aria-label="s.playbackOptions"
+                    :title="s.playbackOptions"
+                    :aria-expanded="showOptions"
+                    :aria-controls="optionsId"
+                    @click="emit('toggleOptions')"
+                >
+                    <span aria-hidden="true">⋯</span>
+                </button>
+            </div>
+        </Teleport>
+        <section
+            v-show="showOptions"
+            :id="optionsId"
+            :aria-label="s.playbackOptions"
+            class="score-play-options"
+        >
+            <div class="score-controls">
+                <label
+                    >{{ s.goMeasure
+                    }}<input
+                        v-model.number="currentBar"
+                        type="number"
+                        min="1"
+                        :max="arrangement.bars.length"
+                        @change="seek"
+                /></label>
+                <label
+                    >{{ s.from
+                    }}<input
+                        v-model.number="rangeStart"
+                        type="number"
+                        min="1"
+                        :max="arrangement.bars.length"
+                /></label>
+                <label
+                    >{{ s.to
+                    }}<input
+                        v-model.number="rangeEnd"
+                        type="number"
+                        min="1"
+                        :max="arrangement.bars.length"
+                /></label>
                 <label class="check-row"
-                    ><input v-model="mixState(track.id).solo" type="checkbox" />{{ s.solo }}</label
+                    ><input v-model="loop" type="checkbox" />{{ s.loop }}</label
                 >
                 <label
-                    >{{ s.volume
-                    }}<input
-                        v-model.number="mixState(track.id).volume"
-                        type="range"
-                        min="0"
-                        max="100"
-                /></label>
+                    >{{ s.zoom
+                    }}<select v-model.number="zoom">
+                        <option v-for="z in [50, 75, 100, 125, 150, 200]" :key="z" :value="z">
+                            {{ z }}%
+                        </option>
+                    </select></label
+                >
+                <label
+                    >{{ s.notation
+                    }}<select v-model="notation">
+                        <option value="both">{{ s.both }}</option>
+                        <option value="standard">{{ s.standard }}</option>
+                        <option value="tab">{{ s.tab }}</option>
+                    </select></label
+                >
             </div>
-        </details>
+            <details class="score-mixer">
+                <summary>{{ s.tracksAndSound }}</summary>
+                <p>{{ s.visibilityHint }}</p>
+                <div v-for="track in arrangement.tracks" :key="track.id" class="score-mix-row">
+                    <strong>{{ track.name }}</strong>
+                    <label class="check-row"
+                        ><input
+                            v-model="mixState(track.id).visible"
+                            type="checkbox"
+                            :disabled="
+                                mixState(track.id).visible &&
+                                arrangement.tracks.filter((t) => mixState(t.id).visible).length ===
+                                    1
+                            "
+                        />{{ s.visible }}</label
+                    >
+                    <label class="check-row"
+                        ><input v-model="mixState(track.id).enabled" type="checkbox" />{{
+                            s.sound
+                        }}</label
+                    >
+                    <label class="check-row"
+                        ><input v-model="mixState(track.id).solo" type="checkbox" />{{
+                            s.solo
+                        }}</label
+                    >
+                    <label
+                        >{{ s.volume
+                        }}<input
+                            v-model.number="mixState(track.id).volume"
+                            type="range"
+                            min="0"
+                            max="100"
+                    /></label>
+                </div>
+            </details>
+        </section>
         <p v-if="error" role="alert" class="notice error">{{ error }}</p>
         <p v-else-if="!ready" role="status">{{ s.loading }}</p>
-        <p v-if="errors.length" class="notice">{{ s.incomplete }}</p>
+        <p v-if="!editable && errors.length" class="notice">{{ s.incomplete }}</p>
         <div v-show="arrangement.tracks.length" class="score-paper">
             <div class="score-sheet">
                 <div
