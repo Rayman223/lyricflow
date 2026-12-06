@@ -1,8 +1,16 @@
 import { midi, model, Settings } from '@coderline/alphatab'
-import { drumPitches, tunings, type Arrangement, type ScoreEvent } from './score'
+import {
+    barTicks,
+    drumPitches,
+    eventTicks,
+    tunings,
+    type Arrangement,
+    type ScoreEvent,
+} from './score'
+import { restRhythms } from './scoreEntry'
 
 // alphaTab objects never enter IndexedDB or the wire format.
-export function alphaScore(a: Arrangement): model.Score {
+export function alphaScore(a: Arrangement, editable = false): model.Score {
     const score = new model.Score()
     score.title = a.name
     for (let i = 0; i < a.bars.length; i++) {
@@ -41,7 +49,7 @@ export function alphaScore(a: Arrangement): model.Score {
             if (t.instrument === 'guitar' || t.instrument === 'bass')
                 staff.stringTuning.tunings = [...tunings[t.instrument]]
             track.addStaff(staff)
-            const previous = new Map<number, ScoreEvent>()
+            const previous = new Map<number, Pick<ScoreEvent, 'notes'>>()
             const voiceCount = Math.max(...s.measures.map((m) => m.voices.length))
             for (const m of s.measures) {
                 const bar = new model.Bar()
@@ -59,20 +67,20 @@ export function alphaScore(a: Arrangement): model.Score {
                     const v = m.voices[vi]
                     const voice = new model.Voice()
                     bar.addVoice(voice)
-                    // An empty draft is shown as a placeholder rest without modifying it.
-                    const events = v?.events.length
-                        ? v.events
-                        : Array.from(
-                              { length: a.numerator },
-                              () =>
-                                  ({
-                                      duration: a.denominator,
-                                      dots: 0,
-                                      triplet: false,
-                                      notes: [],
-                                  }) as unknown as ScoreEvent,
-                          )
-                    for (const e of events) {
+                    const events = [...(v?.events ?? [])]
+                    const remaining =
+                        barTicks(a) - events.reduce((sum, e) => sum + eventTicks(e), 0)
+                    // Guide rests expose the unused part of a draft in the editor.
+                    // They exist solely in the rendered model until a note is placed.
+                    const guides =
+                        editable || !events.length
+                            ? (restRhythms(remaining, 384 / a.denominator) ?? [])
+                            : []
+                    const displayed = [
+                        ...events,
+                        ...guides.map((rhythm) => ({ ...rhythm, notes: [] })),
+                    ]
+                    for (const e of displayed) {
                         const beat = new model.Beat()
                         beat.duration = e.duration
                         beat.dots = e.dots

@@ -19,6 +19,14 @@ import {
     type ScoreEvent,
     type ScoreNote,
 } from '../domain/score'
+import {
+    frettedPitch,
+    noteEntry,
+    pitchName,
+    writeNoteEntry,
+    type NoteTool,
+} from '../domain/scoreEntry'
+import type { PointerEdit } from '../domain/scorePointer'
 import { scoreText as s } from '../i18n/en'
 const ScoreView = defineAsyncComponent(() => import('./ScoreView.vue'))
 const props = defineProps<{
@@ -44,6 +52,15 @@ const localError = ref(''),
     duration = ref<Duration>(4),
     dots = ref<0 | 1 | 2>(0),
     triplet = ref(false)
+const tool = ref<NoteTool | null>(null)
+const palette = [
+    { duration: 1, glyph: '' },
+    { duration: 2, glyph: '' },
+    { duration: 4, glyph: '' },
+    { duration: 8, glyph: '' },
+    { duration: 16, glyph: '' },
+    { duration: 32, glyph: '' },
+] as const
 const instrument = ref<Instrument>('guitar'),
     inputMode = ref('tab'),
     noteName = ref(0),
@@ -74,6 +91,7 @@ function commit(edit: (value: Arrangement) => void) {
     a.value = next
     localError.value = ''
     emit('change', snapshot())
+    return true
 }
 function history(redo = false) {
     const from = redo ? future : past,
@@ -122,13 +140,12 @@ function newNote(): ScoreNote | undefined {
                 n.fret = fret.value
                 n.pitch = tuning[string.value - 1]! + fret.value
             } else {
-                const chosen = tuning.findIndex((p) => n.pitch >= p && n.pitch <= p + 24)
-                if (chosen < 0) {
+                const position = frettedPitch(t.instrument, n.pitch)
+                if (!position) {
                     localError.value = s.pitchRange
                     return
                 }
-                n.string = chosen + 1
-                n.fret = n.pitch - tuning[chosen]!
+                Object.assign(n, position)
             }
         }
     }
@@ -284,12 +301,49 @@ function trapFocus(event: KeyboardEvent) {
 function pitchLabel(n: ScoreNote) {
     if (track.value?.instrument === 'drums')
         return s.drums[n.pitch as keyof typeof s.drums] ?? n.pitch
-    return (
-        ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][n.pitch % 12]! +
-        (Math.floor(n.pitch / 12) - 1) +
-        (n.string ? ` · ${n.string}:${n.fret}` : '') +
-        (n.tie ? ' ⌒' : '')
+    return pitchName(n.pitch) + (n.string ? ` · ${n.string}:${n.fret}` : '') + (n.tie ? ' ⌒' : '')
+}
+function chooseTool(value: NoteTool | null) {
+    tool.value = value
+    localError.value = ''
+}
+function applyPointerEdit(edit: PointerEdit) {
+    const { track: t, staff: st, bar, voice: v } = edit.location
+    const events = a.value.tracks[t]?.staves[st]?.measures[bar]?.voices[v]?.events
+    if (!events) return
+    if ('tool' in edit) {
+        const entry = noteEntry(events, edit.tick, edit.tool, barTicks(a.value))
+        if (!entry) return
+        if (
+            commit((next) => {
+                const target = next.tracks[t]!.staves[st]!.measures[bar]!.voices[v]!
+                writeNoteEntry(target.events, entry, edit.tool, edit.pitch)
+            })
+        )
+            selected(t, st, bar, v, entry.index)
+        return
+    }
+
+    if (
+        commit((next) => {
+            const measures = next.tracks[t]!.staves[st]!.measures
+            const destination = measures[bar]!.voices[v]!.events
+            const note = destination[edit.event]!.notes[edit.note]!
+            const previous =
+                edit.event > 0
+                    ? destination[edit.event - 1]
+                    : measures[bar - 1]?.voices[v]?.events.at(-1)
+            const origin = previous?.notes.find(
+                (candidate) =>
+                    candidate.tie &&
+                    candidate.pitch === note.pitch &&
+                    candidate.string === note.string,
+            )
+            if (origin) origin.tie = false
+            Object.assign(note, edit.pitch, { tie: false })
+        })
     )
+        selected(t, st, bar, v, edit.event)
 }
 watch(
     event,
@@ -308,7 +362,7 @@ onMounted(() => {
     overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     previousFocus = document.activeElement as HTMLElement
-    root.value?.focus()
+    root.value?.focus({ preventScroll: true })
 })
 onBeforeUnmount(() => {
     document.body.style.overflow = overflow
@@ -328,11 +382,49 @@ onBeforeUnmount(() => {
     >
         <div class="screen-heading">
             <h1>{{ a.name || s.untitled }}</h1>
-            <button @click="emit('close')">{{ s.back }}</button>
+            <div class="score-heading-actions">
+                <button v-if="!readonly" :aria-pressed="!tool" @click="chooseTool(null)">
+                    {{ s.selectNotes }}
+                </button>
+                <button @click="emit('close')">{{ s.back }}</button>
+            </div>
         </div>
         <p v-if="status" role="status" class="save-status">{{ status }}</p>
         <p v-if="localError" class="notice error" role="alert">{{ localError }}</p>
-        <details v-if="!readonly" open class="score-tools">
+        <div v-if="!readonly" class="score-entry">
+            <div class="score-entry-buttons">
+                <div
+                    v-for="isTriplet in [false, true]"
+                    :key="String(isTriplet)"
+                    role="group"
+                    :aria-label="isTriplet ? s.tripletNotes : s.noteDurations"
+                    class="score-palette"
+                >
+                    <button
+                        v-for="{ duration: d, glyph } in palette"
+                        :key="d"
+                        :aria-pressed="tool?.duration === d && tool.triplet === isTriplet"
+                        :aria-label="
+                            isTriplet ? s.tripletDuration(s.durationNames[d]) : s.durationNames[d]
+                        "
+                        :title="
+                            isTriplet ? s.tripletDuration(s.durationNames[d]) : s.durationNames[d]
+                        "
+                        @click="chooseTool({ duration: d, triplet: isTriplet })"
+                    >
+                        <span class="score-note-glyph" aria-hidden="true">{{ glyph }}</span>
+                        <span v-if="isTriplet" class="score-tuplet" aria-hidden="true">3</span>
+                    </button>
+                </div>
+            </div>
+            <p class="score-entry-hint">{{ tool ? s.placeHint : s.selectHint }}</p>
+            <div class="score-entry-actions">
+                <button :disabled="!past.length" @click="history()">{{ s.undo }}</button>
+                <button :disabled="!future.length" @click="history(true)">{{ s.redo }}</button>
+                <button @click="appendMeasure">{{ s.addMeasure }}</button>
+            </div>
+        </div>
+        <details v-if="!readonly" class="score-tools">
             <summary>{{ s.editTools }}</summary>
             <div class="field-grid">
                 <label
@@ -421,10 +513,6 @@ onBeforeUnmount(() => {
                         <option value="minor">{{ s.minor }}</option>
                     </select></label
                 >
-            </div>
-            <div class="actions">
-                <button :disabled="!past.length" @click="history()">{{ s.undo }}</button
-                ><button :disabled="!future.length" @click="history(true)">{{ s.redo }}</button>
             </div>
             <div class="score-controls">
                 <label
@@ -590,8 +678,8 @@ onBeforeUnmount(() => {
                     {{ s.insertNote }}</button
                 ><button :disabled="!event" @click="insert(true, false, true)">
                     {{ s.insertRest }}</button
-                ><button @click="insert(true)">{{ s.appendRest }}</button
-                ><button @click="fillRests">{{ s.fillRests }}</button>
+                ><button @click="insert(true)">{{ s.appendRest }}</button>
+                <button @click="fillRests">{{ s.fillRests }}</button>
                 <button :disabled="!event" @click="removeEvent">
                     {{ s.deleteEvent }}
                 </button>
@@ -623,9 +711,7 @@ onBeforeUnmount(() => {
                 </li>
             </ul>
             <div class="score-controls">
-                <button @click="appendMeasure">
-                    {{ s.addMeasure }}</button
-                ><button :disabled="a.bars.length < 2" @click="removeBar">
+                <button :disabled="a.bars.length < 2" @click="removeBar">
                     {{ s.deleteMeasure }}</button
                 ><label
                     >{{ s.copyFrom
@@ -644,12 +730,22 @@ onBeforeUnmount(() => {
                 ><button @click="duplicatePassage">{{ s.copyPassage }}</button>
             </div>
         </details>
+        <ScoreView
+            :arrangement="a"
+            :editable="!readonly"
+            :tool="tool"
+            :selection="{ track: ti, staff: si, voice: vi }"
+            :fret="fret"
+            :drum="drum"
+            @select="selected"
+            @edit="applyPointerEdit"
+            @entry-error="localError = $event"
+        />
         <details v-if="errors.length" class="notice error">
             <summary>{{ s.errors }} ({{ errors.length }})</summary>
             <ul>
                 <li v-for="e in errors.slice(0, 100)" :key="e">{{ e }}</li>
             </ul>
         </details>
-        <ScoreView :arrangement="a" @select="selected" />
     </section>
 </template>

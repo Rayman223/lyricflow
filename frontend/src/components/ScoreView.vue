@@ -1,14 +1,205 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { AlphaTabApi, model, synth } from '@coderline/alphatab'
+import { AlphaTabApi, model, NotationElement, synth } from '@coderline/alphatab'
 import { alphaScore, prepareScoreMidi } from '../domain/alphaScore'
-import { arrangementErrors, scoreStructure, type Arrangement } from '../domain/score'
+import {
+    arrangementErrors,
+    barTicks,
+    scoreStructure,
+    type Arrangement,
+    type ScoreNote,
+} from '../domain/score'
+import { chordAccepts, noteEntry, pitchName, type NoteTool } from '../domain/scoreEntry'
+import {
+    beatTimeline,
+    staffAt,
+    staffPitch,
+    timelineTick,
+    timelineX,
+    type PointerEdit,
+    type ScoreLocation,
+} from '../domain/scorePointer'
 import { scoreText as s } from '../i18n/en'
-const props = defineProps<{ arrangement: Arrangement }>()
+const props = defineProps<{
+    arrangement: Arrangement
+    editable?: boolean
+    tool?: NoteTool | null
+    selection?: Pick<ScoreLocation, 'track' | 'staff' | 'voice'>
+    fret?: number
+    drum?: number
+}>()
 const emit = defineEmits<{
     select: [track: number, staff: number, bar: number, voice: number, event: number]
+    edit: [value: PointerEdit]
+    entryError: [message: string]
 }>()
 const host = ref<HTMLElement>()
+const layoutReady = ref(false)
+const preview = ref<{ x: number; y: number; label: string; tab: boolean; valid: boolean }>()
+let renderedArrangement: Arrangement | undefined
+type StaffHit = NonNullable<ReturnType<typeof staffAt>>
+interface Gesture {
+    pointer: number
+    form: StaffHit
+    location: ScoreLocation
+    x: number
+    startY: number
+    headY?: number
+    tool?: NoteTool
+    clickedTick?: number
+    original?: ScoreNote
+}
+let gesture: Gesture | undefined
+
+function sheetPoint(event: PointerEvent) {
+    const surface = host.value?.querySelector('.at-surface')
+    const bounds = surface?.getBoundingClientRect()
+    if (bounds) return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+}
+
+function hitTest(event: PointerEvent): Omit<Gesture, 'pointer'> | undefined {
+    if (!props.editable || !layoutReady.value || renderedArrangement !== props.arrangement) return
+    const bounds = api?.boundsLookup
+    const point = sheetPoint(event)
+    if (!bounds || !point) return
+    const form = staffAt(bounds, point.x, point.y)
+    if (!form) return
+    const bar = form.bar
+    const track = bar.staff.track.index
+    const staff = bar.staff.index
+    const voice =
+        form.hit?.beat.voice.index ??
+        (props.selection?.track === track && props.selection?.staff === staff
+            ? props.selection.voice
+            : 0)
+    const location = { track, staff, bar: bar.index, voice }
+    const events =
+        props.arrangement.tracks[track]?.staves[staff]?.measures[bar.index]?.voices[voice]?.events
+    if (!events) return
+    const original = form.hit ? events[form.hit.beat.index]?.notes[form.hit.index] : undefined
+    if (original) {
+        const head = form.bounds.beats
+            .find((beat) => beat.beat === form.hit!.beat)
+            ?.notes?.find((note) => note.note === form.hit)?.noteHeadBounds
+        return {
+            form,
+            location,
+            original,
+            x: head ? head.x + head.w / 2 : point.x,
+            startY: point.y,
+            headY: head ? head.y + head.h / 2 : point.y,
+        }
+    }
+    if (!props.tool) return
+    const timeline = beatTimeline(form, voice)
+    if (timeline.length < 2 || point.x < timeline[0]!.x - form.spacing) return
+    const clickedTick = timelineTick(timeline, point.x, form.spacing / 2)
+    const entry = noteEntry(events, clickedTick, props.tool, barTicks(props.arrangement))
+    return {
+        form,
+        location,
+        tool: props.tool,
+        clickedTick,
+        x: entry ? timelineX(timeline, entry.tick) : point.x,
+        startY: point.y,
+    }
+}
+
+function positionNote(target: Omit<Gesture, 'pointer'>, y: number) {
+    const { form, location, tool, clickedTick, original } = target
+    const track = props.arrangement.tracks[location.track]!
+    const staff = track.staves[location.staff]!
+    const events = staff.measures[location.bar]!.voices[location.voice]!.events
+    const entry = tool && noteEntry(events, clickedTick!, tool, barTicks(props.arrangement))
+    const sounding = original
+        ? events[form.hit!.beat.index]!.notes.filter((note) => note.id !== original.id)
+        : (entry?.chord?.notes ?? [])
+    const occupied = sounding.flatMap((note) => (note.string === undefined ? [] : [note.string]))
+    const pitch = staffPitch(
+        form,
+        track,
+        staff,
+        target.headY === undefined ? y : target.headY + y - target.startY,
+        props.arrangement.key,
+        props.fret ?? 0,
+        props.drum ?? 42,
+        original,
+        occupied,
+    )
+    const valid = !!pitch && (!!original || !!entry) && chordAccepts(sounding, pitch.note)
+    const label =
+        pitch &&
+        (track.instrument === 'drums'
+            ? s.drums[pitch.note.pitch as keyof typeof s.drums]
+            : form.tab
+              ? String(pitch.note.fret)
+              : pitchName(pitch.note.pitch))
+    preview.value = { x: target.x, y: pitch?.y ?? y, label: label ?? '', tab: form.tab, valid }
+    return valid ? pitch.note : undefined
+}
+
+function pointerDown(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0 || gesture) return
+    const target = hitTest(event)
+    if (!target) return
+    event.preventDefault()
+    gesture = { ...target, pointer: event.pointerId }
+    host.value?.setPointerCapture(event.pointerId)
+    if (!target.original) positionNote(target, target.startY)
+}
+
+function pointerMove(event: PointerEvent) {
+    if (!event.isPrimary) return
+    const point = sheetPoint(event)
+    if (!point) return
+    if (gesture) {
+        if (!gesture.original || Math.abs(point.y - gesture.startY) >= 3)
+            positionNote(gesture, point.y)
+        else preview.value = undefined
+    } else if (event.pointerType === 'mouse') {
+        const target = hitTest(event)
+        if (target?.tool) positionNote(target, point.y)
+        else preview.value = undefined
+    }
+}
+
+function pointerUp(event: PointerEvent) {
+    if (event.pointerId !== gesture?.pointer) return
+    const target = gesture
+    const point = sheetPoint(event)
+    event.preventDefault()
+    clearGesture()
+    if (!point || renderedArrangement !== props.arrangement) return
+    const { location, original, form, tool, clickedTick } = target
+    const hit = form.hit
+    if (original && hit && Math.abs(point.y - target.startY) < 3) {
+        emit('select', location.track, location.staff, location.bar, location.voice, hit.beat.index)
+        return
+    }
+    const pitch = positionNote(target, point.y)
+    preview.value = undefined
+    if (!pitch) {
+        emit('entryError', s.entryBlocked)
+        return
+    }
+    if (original && hit) {
+        if (pitch.pitch !== original.pitch || pitch.string !== original.string)
+            emit('edit', { location, event: hit.beat.index, note: hit.index, pitch })
+    } else if (tool && clickedTick !== undefined) {
+        emit('edit', { location, tool, tick: clickedTick, pitch })
+    }
+}
+
+function clearGesture() {
+    gesture = undefined
+    preview.value = undefined
+}
+function cancelPointer(event: PointerEvent) {
+    if (event.pointerId === gesture?.pointer) clearGesture()
+}
+function pointerLeave() {
+    if (!gesture) preview.value = undefined
+}
 const ready = ref(false),
     playing = ref(false),
     error = ref(''),
@@ -64,7 +255,8 @@ function render() {
     error.value = ''
     ready.value = false
     try {
-        rendered = alphaScore(props.arrangement)
+        renderedArrangement = props.arrangement
+        rendered = alphaScore(props.arrangement, props.editable)
         api.renderScore(
             rendered,
             rendered.tracks.map((_, i) => i),
@@ -111,15 +303,23 @@ function pauseHidden() {
 }
 onMounted(() => {
     api = new AlphaTabApi(host.value!, {
-        core: { fontDirectory: '/font/' },
+        core: { fontDirectory: '/font/', includeNoteBounds: props.editable },
+        notation: { elements: new Map([[NotationElement.ScoreTitle, !props.editable]]) },
         player: {
             enablePlayer: true,
             soundFont: '/soundfont/sonivox.sf2',
             enableCursor: true,
             enableAnimatedBeatCursor: true,
-            enableUserInteraction: true,
+            enableUserInteraction: !props.editable,
             scrollElement: (host.value!.closest('.score-workspace') as HTMLElement) || 'html',
         },
+    })
+    api.renderer.preRender.on(() => {
+        layoutReady.value = false
+        clearGesture()
+    })
+    api.postRenderFinished.on(() => {
+        layoutReady.value = true
     })
     api.midiLoad.on((file) => prepareScoreMidi(file, props.arrangement))
     api.playerReady.on(() => {
@@ -137,7 +337,8 @@ onMounted(() => {
                 rendered.masterBars.findLastIndex((b) => b.start <= e.currentTick) + 1,
             )
     })
-    api.beatMouseDown.on((beat) =>
+    api.beatMouseDown.on((beat) => {
+        if (gesture || props.tool) return
         emit(
             'select',
             beat.voice.bar.staff.track.index,
@@ -145,8 +346,8 @@ onMounted(() => {
             beat.voice.bar.index,
             beat.voice.index,
             beat.index,
-        ),
-    )
+        )
+    })
     api.error.on(() => {
         error.value = s.renderError
     })
@@ -156,6 +357,7 @@ onMounted(() => {
 watch(
     () => props.arrangement,
     () => {
+        clearGesture()
         api?.stop()
         ready.value = false
         clearTimeout(timer)
@@ -171,6 +373,7 @@ watch(
     display,
 )
 watch([rangeStart, rangeEnd, loop], range)
+watch(() => props.tool, clearGesture)
 onBeforeUnmount(() => {
     clearTimeout(timer)
     document.removeEventListener('visibilitychange', pauseHidden)
@@ -178,7 +381,11 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-    <section class="score-view" :aria-label="s.reader">
+    <section
+        class="score-view"
+        :class="{ 'score-view-editable': editable, 'score-view-playing': playing }"
+        :aria-label="s.reader"
+    >
         <div class="score-controls">
             <button :disabled="!ready || !!errors.length" @click="play">
                 {{ playing ? s.pause : s.playResume }}
@@ -264,7 +471,33 @@ onBeforeUnmount(() => {
         <p v-else-if="!ready" role="status">{{ s.loading }}</p>
         <p v-if="errors.length" class="notice">{{ s.incomplete }}</p>
         <div v-show="arrangement.tracks.length" class="score-paper">
-            <div ref="host" class="alpha-score" />
+            <div class="score-sheet">
+                <div
+                    ref="host"
+                    class="alpha-score"
+                    :class="{ 'score-placing': tool }"
+                    :aria-busy="!layoutReady || renderedArrangement !== arrangement"
+                    @pointerdown="pointerDown"
+                    @pointermove="pointerMove"
+                    @pointerup="pointerUp"
+                    @pointercancel="cancelPointer"
+                    @lostpointercapture="cancelPointer"
+                    @pointerleave="pointerLeave"
+                />
+                <span
+                    v-if="preview"
+                    class="score-note-preview"
+                    :class="{
+                        'score-note-preview-tab': preview.tab,
+                        'score-note-preview-invalid': !preview.valid,
+                    }"
+                    :style="{ left: preview.x + 'px', top: preview.y + 'px' }"
+                    aria-hidden="true"
+                >
+                    <span v-if="!preview.tab" class="score-note-preview-head" />
+                    {{ preview.label }}
+                </span>
+            </div>
         </div>
     </section>
 </template>

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import ensemble from '../../tests/fixtures/score.json' with { type: 'json' }
 import { defaults, newSong } from '../src/domain/song'
 
@@ -38,6 +38,7 @@ test('creates visual scores, retains incomplete drafts and supports independent 
     await page.getByRole('button', { name: 'New arrangement' }).click()
     const workspace = page.getByRole('dialog', { name: 'Score workspace' })
     await expect(workspace).toBeVisible()
+    await workspace.getByText('Detailed editing', { exact: true }).click()
     await workspace.getByLabel('Arrangement name', { exact: true }).fill('Guitar study')
     await workspace.getByLabel('Arrangement tempo').click()
     await expect(workspace.getByRole('button', { name: 'Play / resume' })).toBeDisabled()
@@ -67,6 +68,95 @@ test('creates visual scores, retains incomplete drafts and supports independent 
     await page.reload()
     await page.getByRole('button', { name: 'Continue editing', exact: true }).click()
     await expect(page.locator('.score-list-row')).toHaveCount(1)
+})
+
+async function notePoint(symbol: Locator) {
+    await symbol.scrollIntoViewIfNeeded()
+    return symbol.evaluate((element) => {
+        const transform = (element as SVGGraphicsElement).getScreenCTM()!
+        // alphaTab positions its music glyphs relative to the staff via the SVG baseline.
+        const { x, y } = new DOMPoint(3, 0).matrixTransform(transform)
+        return { x, y }
+    })
+}
+
+test('places a note by touch, adjusts pitch during a drag and saves the direct edits', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New song' }).click()
+    await page.getByLabel('Title', { exact: true }).fill('Direct score entry')
+    await page.getByRole('button', { name: 'New arrangement' }).click()
+    const workspace = page.getByRole('dialog', { name: 'Score workspace' })
+    const host = workspace.locator('.alpha-score')
+    const rests = host.locator('svg text').filter({ hasText: '' })
+    for (const name of ['Straight notes', 'Triplet notes']) {
+        const icons = workspace.getByRole('group', { name }).getByRole('button')
+        await expect(icons).toHaveCount(6)
+        const rows = await icons.evaluateAll((buttons) =>
+            buttons.map((button) => button.getBoundingClientRect().top),
+        )
+        expect(new Set(rows).size).toBe(1)
+    }
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+
+    const quarter = workspace.getByRole('button', { name: 'Quarter note', exact: true })
+    await quarter.tap()
+    await expect(quarter).toHaveAttribute('aria-pressed', 'true')
+    const secondBeat = await notePoint(rests.nth(1))
+    await page.touchscreen.tap(secondBeat.x, secondBeat.y)
+    await expect(host.locator('svg text').filter({ hasText: '' })).toHaveCount(1)
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+
+    const triplet = workspace.getByRole('button', { name: 'Eighth note triplet', exact: true })
+    await triplet.click()
+    const thirdBeat = await notePoint(rests.nth(1))
+    const touch = await page.context().newCDPSession(page)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thirdBeat] })
+    await expect(workspace.locator('.score-note-preview')).toContainText('B4')
+    await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: thirdBeat.x, y: thirdBeat.y - 9 }],
+    })
+    await expect(workspace.locator('.score-note-preview')).toContainText('D5')
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await touch.detach()
+
+    await workspace.getByText('Detailed editing', { exact: true }).click()
+    const events = workspace.locator('.score-events').getByRole('button')
+    await expect(events).toHaveCount(5)
+    await expect(events.nth(0)).toContainText('Rest')
+    await expect(events.nth(1)).toContainText('B4')
+    await expect(events.nth(2)).toContainText(/D5.*1\/8.*③/)
+    await expect(events.nth(3)).toContainText(/Rest.*1\/8.*③/)
+    await expect(events.nth(4)).toContainText(/Rest.*1\/8.*③/)
+
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(events).toHaveCount(2)
+    await workspace.getByRole('button', { name: 'Redo', exact: true }).click()
+    await expect(events).toHaveCount(5)
+
+    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await workspace.getByRole('button', { name: 'Select', exact: true }).click()
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+    const note = await notePoint(host.locator('svg text').filter({ hasText: '' }).first())
+    await page.mouse.move(note.x, note.y)
+    await page.mouse.down()
+    await page.mouse.move(note.x + 20, note.y + 9, { steps: 4 })
+    await expect(workspace.locator('.score-note-preview')).toContainText('G4')
+    await page.mouse.up()
+    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await expect(events.nth(1)).toContainText(/G4.*1\/4/)
+
+    await workspace.getByRole('button', { name: 'Back to song' }).click()
+    await expect(page.getByText('Draft saved on device', { exact: true })).toBeVisible()
+    await page.reload()
+    await page.getByRole('button', { name: 'Continue editing', exact: true }).click()
+    await page.getByRole('button', { name: /Arrangement · 1 tracks/ }).click()
+    await workspace.getByText('Detailed editing', { exact: true }).click()
+    await expect(events.nth(1)).toContainText(/G4.*1\/4/)
+    await expect(events.nth(2)).toContainText(/D5.*1\/8.*③/)
 })
 
 test('renders and plays five tracks, separates visibility and sound, loops and resumes offline', async ({
@@ -252,6 +342,7 @@ test('keeps score edits visible after a device quota failure and retries the lat
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
     const w = page.getByRole('dialog', { name: 'Score workspace' })
+    await w.getByText('Detailed editing', { exact: true }).click()
     await w.getByLabel('Arrangement tempo').fill('85')
     await w.getByLabel('Arrangement name', { exact: true }).click()
     await expect(w.getByRole('status').filter({ hasText: /Could not save/ })).toBeVisible()
@@ -266,6 +357,7 @@ test('keeps score edits visible after a device quota failure and retries the lat
     await page.reload()
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks · 86 BPM/ }).click()
+    await page.getByText('Detailed editing', { exact: true }).click()
     await expect(page.getByLabel('Arrangement tempo')).toHaveValue('86')
 })
 
@@ -313,6 +405,7 @@ async function memberSong(page: Page) {
 async function changeTempo(page: Page, tempo: number) {
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
+    await page.getByText('Detailed editing', { exact: true }).click()
     await page.getByLabel('Arrangement tempo').fill(String(tempo))
     await page.getByRole('button', { name: 'Back to song' }).click()
     await page.getByRole('button', { name: 'Save song', exact: true }).click()
@@ -411,6 +504,7 @@ test('publishes an instrumental, reads and copies it, and protects a private ada
     await expect(page.locator('.song-open')).toHaveCount(2)
     await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
+    await page.getByText('Detailed editing', { exact: true }).click()
     await page.getByLabel('Arrangement tempo').fill('80')
     await page.getByRole('button', { name: 'Back to song' }).click()
     await page.getByRole('button', { name: 'Save song', exact: true }).click()
@@ -451,6 +545,7 @@ test('edits piano chords and voices, bass tablature, drum triplets and passage c
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('button', { name: /Ensemble · 5 tracks/ }).click()
     const w = page.getByRole('dialog', { name: 'Score workspace' })
+    await w.getByText('Detailed editing', { exact: true }).click()
     await w
         .getByRole('combobox', { name: 'Selected track', exact: true })
         .selectOption({ value: '3' })
@@ -494,7 +589,7 @@ test('edits piano chords and voices, bass tablature, drum triplets and passage c
     await w.getByRole('button', { name: 'Fill remaining time with rests' }).click()
     await expect(w.getByText(/Musical errors/)).toHaveCount(0)
     await w.getByLabel('Copy from measure', { exact: true }).fill('1')
-    await w.getByLabel('Through measure', { exact: true }).first().fill('2')
+    await w.locator('.score-tools').getByLabel('Through measure', { exact: true }).fill('2')
     await w.getByRole('button', { name: 'Append passage copy' }).click()
     await expect(
         w.getByRole('combobox', { name: 'Measure', exact: true }).locator('option'),

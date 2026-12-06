@@ -18,6 +18,7 @@ import {
     type Arrangement,
     type ScoreEvent,
 } from './score'
+import { noteEntry, writeNoteEntry } from './scoreEntry'
 import { newSong } from './song'
 import { Library, openLibrary } from '../storage/library'
 import {
@@ -290,4 +291,38 @@ it('compares object key order and the implicit major mode as the same score vers
     expect(sharedSignature({ ...original, arrangements: reordered })).not.toBe(
         sharedSignature(original),
     )
+})
+
+it('places a note inside a dotted rest while preserving the following onset', () => {
+    const sounding = ensemble().tracks[0]!.staves[0]!.measures[0]!.voices[0]!.events[0]!
+    const events: ScoreEvent[] = [
+        { id: uid(), duration: 2, dots: 1, triplet: false, notes: [] },
+        sounding,
+    ]
+    const tool = { duration: 16, triplet: false } as const
+    const position = noteEntry(events, 110, tool, 384)!
+    writeNoteEntry(events, position, tool, { pitch: 65, string: 1, fret: 1, spelling: 'auto' })
+
+    expect(events[position.index]!.notes[0]!.pitch).toBe(65)
+    expect(events.slice(0, position.index).reduce((sum, e) => sum + eventTicks(e), 0)).toBe(96)
+    expect(events.slice(0, -1).reduce((sum, e) => sum + eventTicks(e), 0)).toBe(288)
+    expect(events.at(-1)).toBe(sounding)
+    expect(noteEntry(events, 250, { duration: 1, triplet: false }, 384)).toBeUndefined()
+})
+
+it('fills a triplet slot without changing the other notes or rests in its group', () => {
+    const events: ScoreEvent[] = []
+    const tool = { duration: 8, triplet: true } as const
+    const initial = noteEntry(events, 66, tool, 384)!
+    writeNoteEntry(events, initial, tool, { pitch: 64, string: 1, fret: 0, spelling: 'auto' })
+    expect(events.map((event) => [eventTicks(event), event.notes.length])).toEqual([
+        [32, 1],
+        [32, 0],
+        [32, 0],
+    ])
+
+    const next = noteEntry(events, 32, tool, 384)!
+    writeNoteEntry(events, next, tool, { pitch: 67, string: 1, fret: 3, spelling: 'auto' })
+    expect(events.map((event) => event.notes[0]?.pitch)).toEqual([64, 67, undefined])
+    expect(events.every((event) => event.triplet)).toBe(true)
 })

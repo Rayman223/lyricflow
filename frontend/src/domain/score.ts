@@ -17,6 +17,7 @@ export interface ScoreEvent {
     triplet: boolean
     notes: ScoreNote[] // Empty means a rest.
 }
+export type ScoreRhythm = Pick<ScoreEvent, 'duration' | 'dots' | 'triplet'>
 export interface ScoreVoice {
     id: string
     events: ScoreEvent[]
@@ -85,7 +86,7 @@ export function newArrangement(): Arrangement {
         tracks: [newTrack('guitar', 1)],
     }
 }
-export function eventTicks(event: ScoreEvent): number {
+export function eventTicks(event: ScoreRhythm): number {
     return (
         (384 / event.duration) *
         (event.dots === 2 ? 1.75 : event.dots === 1 ? 1.5 : 1) *

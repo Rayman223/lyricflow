@@ -1,0 +1,160 @@
+import {
+    durations,
+    eventTicks,
+    tunings,
+    uid,
+    type ScoreEvent,
+    type ScoreNote,
+    type ScoreRhythm,
+} from './score'
+
+export type NoteTool = Pick<ScoreRhythm, 'duration' | 'triplet'>
+export type NotePitch = Pick<ScoreNote, 'pitch' | 'spelling' | 'string' | 'fret'>
+
+const restValues = durations
+    .flatMap((duration) => ([0, 1, 2] as const).map((dots) => ({ duration, dots, triplet: false })))
+    .sort((a, b) => eventTicks(b) - eventTicks(a))
+
+function canWriteRests(ticks: number) {
+    // At 96 ticks per quarter, the shortest ordinary rests are 6, 9 and 10.5
+    // ticks. Together they can express all multiples of 1.5 from 15 onwards.
+    return ticks % 1.5 === 0 && (ticks >= 15 || [0, 6, 9, 10.5, 12].includes(ticks))
+}
+
+export function restRhythms(ticks: number, preferredMax = Infinity): ScoreRhythm[] | undefined {
+    if (!canWriteRests(ticks)) return
+    const rests: ScoreRhythm[] = []
+    while (ticks > 0) {
+        const fits = (value: ScoreRhythm) => canWriteRests(ticks - eventTicks(value))
+        const next =
+            restValues.find((value) => eventTicks(value) <= preferredMax && fits(value)) ??
+            restValues.find(fits)!
+        rests.push(next)
+        ticks -= eventTicks(next)
+    }
+    return rests
+}
+
+export function frettedPitch(
+    instrument: 'guitar' | 'bass',
+    pitch: number,
+    preferred?: number,
+    unavailable: readonly number[] = [],
+): { string: number; fret: number } | undefined {
+    const tuning = tunings[instrument]
+    const fits = (index: number) =>
+        !unavailable.includes(index + 1) && pitch >= tuning[index]! && pitch <= tuning[index]! + 24
+    const index =
+        preferred && fits(preferred - 1) ? preferred - 1 : tuning.findIndex((_, i) => fits(i))
+    if (index >= 0) return { string: index + 1, fret: pitch - tuning[index]! }
+}
+
+export function pitchName(pitch: number) {
+    return (
+        ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][pitch % 12]! +
+        (Math.floor(pitch / 12) - 1)
+    )
+}
+
+export function chordAccepts(notes: readonly ScoreNote[], pitch: NotePitch) {
+    return !notes.some(
+        (note) =>
+            note.pitch === pitch.pitch ||
+            (pitch.string !== undefined && note.string === pitch.string),
+    )
+}
+
+interface NoteEntry {
+    tick: number
+    index: number
+    chord?: ScoreEvent
+    replace: number
+    before: ScoreRhythm[]
+    after: ScoreRhythm[]
+}
+
+export function noteEntry(
+    events: readonly ScoreEvent[],
+    clickTick: number,
+    tool: NoteTool,
+    measureTicks: number,
+): NoteEntry | undefined {
+    const rhythm = { ...tool, dots: 0 } as const
+    const length = eventTicks(rhythm)
+    let end = 0
+    const starts = events.map((event) => {
+        const start = end
+        end += eventTicks(event)
+        return start
+    })
+    const hit = starts.findLastIndex((start) => start <= clickTick)
+    const event = events[hit]
+    const eventStart = starts[hit] ?? 0
+    const inEvent = event && clickTick < eventStart + eventTicks(event)
+    if (inEvent && (event.notes.length > 0 || event.triplet)) {
+        if (event.duration !== tool.duration || event.triplet !== tool.triplet || event.dots !== 0)
+            return
+        return { tick: eventStart, index: hit, chord: event, replace: 0, before: [], after: [] }
+    }
+
+    // Subdivide silent beats at the selected resolution. Start a triplet
+    // on a group boundary, then fill its available slots with triplet rests.
+    const anchor = inEvent ? eventStart : end
+    const subdivision = tool.triplet ? length * 3 : length
+    const tick = anchor + Math.floor((clickTick - anchor) / subdivision) * subdivision
+    let previousTriplets = 0
+    const previousIndex = starts.findLastIndex((start) => start < tick)
+    const previousEvent = events[previousIndex]
+    const previousEnd = previousEvent ? starts[previousIndex]! + eventTicks(previousEvent) : 0
+    if (tool.triplet && previousEnd === tick) {
+        for (let i = previousIndex; i >= 0; i--) {
+            const previous = events[i]!
+            if (!previous.triplet || previous.duration !== tool.duration || previous.dots !== 0)
+                break
+            previousTriplets++
+        }
+    }
+    const freeSlots = Math.floor((measureTicks - tick) / length)
+    if (freeSlots < 1) return
+    const groupRests = tool.triplet ? Math.min(freeSlots - 1, 2 - (previousTriplets % 3)) : 0
+    const stop = tick + length * (groupRests + 1)
+
+    const first = inEvent ? hit : events.length
+    let last = first
+    while (last < events.length && starts[last]! < stop) {
+        const covered = events[last]!
+        if (covered.notes.length || covered.triplet) return
+        last++
+    }
+    const before = restRhythms(tick - (starts[first] ?? end))
+    const after = restRhythms(Math.max(0, (starts[last] ?? end) - stop))
+    if (!before || !after) return
+    return {
+        tick,
+        index: first + before.length,
+        replace: last - first,
+        before,
+        after: [...Array.from({ length: groupRests }, () => rhythm), ...after],
+    }
+}
+
+export function writeNoteEntry(
+    events: ScoreEvent[],
+    entry: NoteEntry,
+    tool: NoteTool,
+    note: NotePitch,
+) {
+    const added = { ...note, id: uid(), tie: false }
+    if (entry.chord) {
+        events[entry.index]!.notes.push(added)
+        return
+    }
+    const rest = (rhythm: ScoreRhythm) => ({ ...rhythm, id: uid(), notes: [] })
+    events.splice(
+        entry.index - entry.before.length,
+        entry.replace,
+        ...entry.before.map(rest),
+        { ...tool, dots: 0, id: uid(), notes: [added] },
+        ...entry.after.map(rest),
+    )
+}
