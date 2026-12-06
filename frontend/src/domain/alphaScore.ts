@@ -1,13 +1,6 @@
 import { midi, model, Settings } from '@coderline/alphatab'
-import {
-    barTicks,
-    drumPitches,
-    eventTicks,
-    tunings,
-    type Arrangement,
-    type ScoreEvent,
-} from './score'
-import { restRhythms } from './scoreEntry'
+import { barTicks, drumPitches, tunings, type Arrangement, type ScoreEvent } from './score'
+import { remainingRests } from './scoreEntry'
 
 // alphaTab objects never enter IndexedDB or the wire format.
 export function alphaScore(a: Arrangement, editable = false): model.Score {
@@ -68,13 +61,11 @@ export function alphaScore(a: Arrangement, editable = false): model.Score {
                     const voice = new model.Voice()
                     bar.addVoice(voice)
                     const events = [...(v?.events ?? [])]
-                    const remaining =
-                        barTicks(a) - events.reduce((sum, e) => sum + eventTicks(e), 0)
                     // Guide rests expose the unused part of a draft in the editor.
                     // They exist solely in the rendered model until a note is placed.
                     const guides =
                         editable || !events.length
-                            ? (restRhythms(remaining, 384 / a.denominator) ?? [])
+                            ? (remainingRests(events, barTicks(a), 384 / a.denominator) ?? [])
                             : []
                     const displayed = [
                         ...events,

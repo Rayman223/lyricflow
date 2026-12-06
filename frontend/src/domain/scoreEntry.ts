@@ -35,6 +35,37 @@ export function restRhythms(ticks: number, preferredMax = Infinity): ScoreRhythm
     return rests
 }
 
+function pendingTripletRests(events: readonly ScoreEvent[]): ScoreRhythm[] {
+    const last = events.at(-1)
+    if (!last?.triplet || last.dots) return []
+    let count = 0
+    for (let i = events.length - 1; i >= 0; i--) {
+        const event = events[i]!
+        if (!event.triplet || event.dots || event.duration !== last.duration) break
+        count++
+    }
+    const missing = (3 - (count % 3)) % 3
+    return Array.from({ length: missing }, () => ({
+        duration: last.duration,
+        dots: 0,
+        triplet: true,
+    }))
+}
+
+export function remainingRests(
+    events: readonly ScoreEvent[],
+    measureTicks: number,
+    preferredMax = Infinity,
+) {
+    const pending = pendingTripletRests(events)
+    const remaining = [...events, ...pending].reduce(
+        (ticks, event) => ticks - eventTicks(event),
+        measureTicks,
+    )
+    const rests = restRhythms(remaining, preferredMax)
+    return rests && [...pending, ...rests]
+}
+
 export function frettedPitch(
     instrument: 'guitar' | 'bass',
     pitch: number,
@@ -97,9 +128,26 @@ export function noteEntry(
         return { tick: eventStart, index: hit, chord: event, replace: 0, before: [], after: [] }
     }
 
+    const pending = clickTick >= end ? pendingTripletRests(events) : []
+    const pendingEnd = end + pending.reduce((total, rest) => total + eventTicks(rest), 0)
+    if (clickTick < pendingEnd && pending.length) {
+        const duration = pending[0]!.duration
+        if (!tool.triplet || tool.duration !== duration) return
+        const slot = Math.floor((clickTick - end) / length)
+        const fit = Math.floor((measureTicks - end) / length)
+        if (slot >= fit) return
+        return {
+            tick: end + slot * length,
+            index: events.length + slot,
+            replace: 0,
+            before: pending.slice(0, slot),
+            after: pending.slice(slot + 1, fit),
+        }
+    }
+
     // Subdivide silent beats at the selected resolution. Start a triplet
     // on a group boundary, then fill its available slots with triplet rests.
-    const anchor = inEvent ? eventStart : end
+    const anchor = inEvent ? eventStart : pendingEnd
     const subdivision = tool.triplet ? length * 3 : length
     const tick = anchor + Math.floor((clickTick - anchor) / subdivision) * subdivision
     let previousTriplets = 0
@@ -126,14 +174,14 @@ export function noteEntry(
         if (covered.notes.length || covered.triplet) return
         last++
     }
-    const before = restRhythms(tick - (starts[first] ?? end))
+    const before = restRhythms(tick - (starts[first] ?? pendingEnd))
     const after = restRhythms(Math.max(0, (starts[last] ?? end) - stop))
     if (!before || !after) return
     return {
         tick,
-        index: first + before.length,
+        index: first + pending.length + before.length,
         replace: last - first,
-        before,
+        before: [...pending, ...before],
         after: [...Array.from({ length: groupRests }, () => rhythm), ...after],
     }
 }

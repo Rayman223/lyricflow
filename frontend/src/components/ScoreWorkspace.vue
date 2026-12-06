@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, toRaw, watch } from 'vue'
 import {
     addBar,
     arrangementErrors,
@@ -7,7 +7,6 @@ import {
     cloneMusic,
     copyBars,
     durations,
-    eventTicks,
     instruments,
     newTrack,
     scoreStructure,
@@ -23,15 +22,19 @@ import {
     frettedPitch,
     noteEntry,
     pitchName,
+    remainingRests,
     writeNoteEntry,
     type NoteTool,
 } from '../domain/scoreEntry'
 import type { PointerEdit } from '../domain/scorePointer'
 import { scoreText as s } from '../i18n/en'
+import ModalDialog from './ModalDialog.vue'
 const ScoreView = defineAsyncComponent(() => import('./ScoreView.vue'))
 const props = defineProps<{
     arrangement: Arrangement
     readonly?: boolean
+    busy?: boolean
+    returnFocus?: HTMLElement
     status?: string
     siblings?: Arrangement[]
 }>()
@@ -74,10 +77,9 @@ const copyStart = ref(1),
     copyEnd = ref(1)
 const past = ref<Arrangement[]>([]),
     future = ref<Arrangement[]>([])
-const root = ref<HTMLElement>()
 const snapshot = () => structuredClone(toRaw(a.value))
 function commit(edit: (value: Arrangement) => void) {
-    if (props.readonly) return
+    if (props.readonly || props.busy) return
     const before = snapshot(),
         next = snapshot()
     edit(next)
@@ -94,6 +96,7 @@ function commit(edit: (value: Arrangement) => void) {
     return true
 }
 function history(redo = false) {
+    if (props.busy) return
     const from = redo ? future : past,
         to = redo ? past : future
     const next = from.value.pop()
@@ -114,8 +117,9 @@ function selected(t: number, st: number, bar: number, v: number, e: number) {
     ti.value = t
     si.value = st
     bi.value = bar
-    vi.value = v
-    ei.value = e
+    const voices = a.value.tracks[t]!.staves[st]!.measures[bar]!.voices
+    vi.value = Math.min(v, voices.length - 1)
+    ei.value = v === vi.value ? Math.min(e, Math.max(0, voices[vi.value]!.events.length - 1)) : 0
 }
 const editVoice = (next: Arrangement) =>
     next.tracks[ti.value]!.staves[si.value]!.measures[bi.value]!.voices[vi.value]!
@@ -185,25 +189,29 @@ function rhythm() {
         )
 }
 function fillRests() {
-    if (voice.value)
+    if (!voice.value) return
+    const rests = remainingRests(voice.value.events, barTicks(a.value))
+    if (!rests) {
+        localError.value = s.fillRestsError
+        return
+    }
+    if (rests.length)
         commit((next) => {
-            const v = editVoice(next)
-            let remaining = barTicks(next) - v.events.reduce((sum, e) => sum + eventTicks(e), 0)
-            for (const d of durations)
-                while (remaining >= 384 / d) {
-                    v.events.push({ id: uid(), duration: d, dots: 0, triplet: false, notes: [] })
-                    remaining -= 384 / d
-                }
+            editVoice(next).events.push(...rests.map((rest) => ({ ...rest, id: uid(), notes: [] })))
         })
 }
 function addVoice() {
-    if (!staff.value || measure.value!.voices.length >= 4) return
-    commit((next) => {
-        for (const m of next.tracks[ti.value]!.staves[si.value]!.measures)
-            m.voices.push({ id: uid(), events: [] })
-    })
-    vi.value = measure.value!.voices.length - 1
-    ei.value = 0
+    const index = measure.value?.voices.length
+    if (index === undefined || index >= 4) return
+    if (
+        commit((next) => {
+            for (const m of next.tracks[ti.value]!.staves[si.value]!.measures)
+                while (m.voices.length <= index) m.voices.push({ id: uid(), events: [] })
+        })
+    ) {
+        vi.value = index
+        ei.value = 0
+    }
 }
 function removeBar() {
     if (a.value.bars.length === 1 || !confirm(s.deleteMeasureConfirm)) return
@@ -279,25 +287,6 @@ function removeTrack() {
     })
     reset()
 }
-function trapFocus(event: KeyboardEvent) {
-    const controls = [
-        ...(root.value?.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]',
-        ) ?? []),
-    ].filter((e) => e.getClientRects().length)
-    const first = controls[0],
-        last = controls[controls.length - 1]
-    if (
-        event.shiftKey &&
-        (document.activeElement === first || document.activeElement === root.value)
-    ) {
-        event.preventDefault()
-        last?.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first?.focus()
-    }
-}
 function pitchLabel(n: ScoreNote) {
     if (track.value?.instrument === 'drums')
         return s.drums[n.pitch as keyof typeof s.drums] ?? n.pitch
@@ -356,29 +345,14 @@ watch(
     },
     { immediate: true },
 )
-let overflow = '',
-    previousFocus: HTMLElement | null = null
-onMounted(() => {
-    overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    previousFocus = document.activeElement as HTMLElement
-    root.value?.focus({ preventScroll: true })
-})
-onBeforeUnmount(() => {
-    document.body.style.overflow = overflow
-    previousFocus?.focus()
-})
 </script>
 <template>
-    <section
-        ref="root"
+    <ModalDialog
         class="score-workspace"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="s.workspace"
-        tabindex="-1"
-        @keydown.esc.stop="emit('close')"
-        @keydown.tab="trapFocus"
+        :label="s.workspace"
+        :return-focus="returnFocus"
+        fullscreen
+        @dismiss="emit('close')"
     >
         <div class="screen-heading">
             <h1>{{ a.name || s.untitled }}</h1>
@@ -555,7 +529,9 @@ onBeforeUnmount(() => {
                 <label
                     >{{ s.measure
                     }}<select :value="bi" @change="chooseMeasure">
-                        <option v-for="(_, i) in a.bars" :key="i" :value="i">{{ i + 1 }}</option>
+                        <option v-for="(_, i) in a.bars" :key="i" :value="i">
+                            {{ i + 1 }}
+                        </option>
                     </select></label
                 >
                 <label v-if="measure"
@@ -673,7 +649,8 @@ onBeforeUnmount(() => {
                     </select></label
                 >
                 <button @click="insert()">{{ s.appendNote }}</button
-                ><button :disabled="!event" @click="insert(false, true)">{{ s.addChord }}</button
+                ><button :disabled="!event" @click="insert(false, true)">
+                    {{ s.addChord }}</button
                 ><button :disabled="!event" @click="insert(false, false, true)">
                     {{ s.insertNote }}</button
                 ><button :disabled="!event" @click="insert(true, false, true)">
@@ -733,6 +710,7 @@ onBeforeUnmount(() => {
         <ScoreView
             :arrangement="a"
             :editable="!readonly"
+            :editing-disabled="busy"
             :tool="tool"
             :selection="{ track: ti, staff: si, voice: vi }"
             :fret="fret"
@@ -747,5 +725,5 @@ onBeforeUnmount(() => {
                 <li v-for="e in errors.slice(0, 100)" :key="e">{{ e }}</li>
             </ul>
         </details>
-    </section>
+    </ModalDialog>
 </template>

@@ -23,6 +23,7 @@ import { scoreText as s } from '../i18n/en'
 const props = defineProps<{
     arrangement: Arrangement
     editable?: boolean
+    editingDisabled?: boolean
     tool?: NoteTool | null
     selection?: Pick<ScoreLocation, 'track' | 'staff' | 'voice'>
     fret?: number
@@ -58,7 +59,13 @@ function sheetPoint(event: PointerEvent) {
 }
 
 function hitTest(event: PointerEvent): Omit<Gesture, 'pointer'> | undefined {
-    if (!props.editable || !layoutReady.value || renderedArrangement !== props.arrangement) return
+    if (
+        !props.editable ||
+        props.editingDisabled ||
+        !layoutReady.value ||
+        renderedArrangement !== props.arrangement
+    )
+        return
     const bounds = api?.boundsLookup
     const point = sheetPoint(event)
     if (!bounds || !point) return
@@ -67,15 +74,16 @@ function hitTest(event: PointerEvent): Omit<Gesture, 'pointer'> | undefined {
     const bar = form.bar
     const track = bar.staff.track.index
     const staff = bar.staff.index
-    const voice =
+    const voices = props.arrangement.tracks[track]?.staves[staff]?.measures[bar.index]?.voices
+    if (!voices?.length) return
+    const requestedVoice =
         form.hit?.beat.voice.index ??
         (props.selection?.track === track && props.selection?.staff === staff
             ? props.selection.voice
             : 0)
+    const voice = voices[requestedVoice] ? requestedVoice : 0
     const location = { track, staff, bar: bar.index, voice }
-    const events =
-        props.arrangement.tracks[track]?.staves[staff]?.measures[bar.index]?.voices[voice]?.events
-    if (!events) return
+    const events = voices[voice]!.events
     const original = form.hit ? events[form.hit.beat.index]?.notes[form.hit.index] : undefined
     if (original) {
         const head = form.bounds.beats
@@ -169,7 +177,7 @@ function pointerUp(event: PointerEvent) {
     const point = sheetPoint(event)
     event.preventDefault()
     clearGesture()
-    if (!point || renderedArrangement !== props.arrangement) return
+    if (!point || props.editingDisabled || renderedArrangement !== props.arrangement) return
     const { location, original, form, tool, clickedTick } = target
     const hit = form.hit
     if (original && hit && Math.abs(point.y - target.startY) < 3) {
@@ -216,6 +224,9 @@ const errors = computed(() => arrangementErrors(props.arrangement))
 let api: AlphaTabApi | undefined,
     rendered: model.Score | undefined,
     timer: ReturnType<typeof setTimeout> | undefined
+let layoutInFlight = false
+let renderQueued = false
+let displayQueued = false
 function mixState(id: string) {
     return (mixer.value[id] ??= { visible: true, enabled: true, solo: false, volume: 100 })
 }
@@ -230,23 +241,37 @@ function mix() {
     }
 }
 function display() {
-    if (!api || !rendered || rendered.tracks.length !== props.arrangement.tracks.length) return
+    if (!api || !rendered || renderedArrangement !== props.arrangement) return
+    if (layoutInFlight) {
+        displayQueued = true
+        return
+    }
     const visible = rendered.tracks.filter(
-        (_, i) => mixState(props.arrangement.tracks[i]!.id).visible,
+        (track) => mixState(props.arrangement.tracks[track.index]!.id).visible,
     )
-    // Keep at least one visible staff; display selection never changes mixer state.
-    if (!visible.length) return
+    if (!visible.length) {
+        // Deleting the only visible track can leave only hidden tracks.
+        mixState(props.arrangement.tracks[0]!.id).visible = true
+        visible.push(rendered.tracks[0]!)
+    }
     for (const t of rendered.tracks)
         for (const staff of t.staves) {
             staff.showStandardNotation = notation.value !== 'tab' || !staff.isStringed
             staff.showTablature = staff.isStringed && notation.value !== 'standard'
         }
     api.settings.display.scale = zoom.value / 100
+    layoutInFlight = true
+    layoutReady.value = false
+    clearGesture()
     api.updateSettings()
     api.renderTracks(visible)
 }
 function render() {
     if (!api) return
+    if (layoutInFlight) {
+        renderQueued = true
+        return
+    }
     if (!scoreStructure([props.arrangement]) || !props.arrangement.tracks.length) {
         rendered = undefined
         error.value = s.incomplete
@@ -255,15 +280,12 @@ function render() {
     error.value = ''
     ready.value = false
     try {
-        renderedArrangement = props.arrangement
         rendered = alphaScore(props.arrangement, props.editable)
-        api.renderScore(
-            rendered,
-            rendered.tracks.map((_, i) => i),
-        )
-        mix()
+        renderedArrangement = props.arrangement
         display()
+        mix()
     } catch {
+        layoutInFlight = false
         error.value = s.renderError
     }
 }
@@ -293,7 +315,7 @@ function seek() {
     api.tickPosition = rendered.masterBars[currentBar.value - 1]!.start
 }
 function play() {
-    if (!errors.value.length && ready.value) {
+    if (!errors.value.length && ready.value && renderedArrangement === props.arrangement) {
         range()
         api?.playPause()
     }
@@ -315,12 +337,24 @@ onMounted(() => {
         },
     })
     api.renderer.preRender.on(() => {
+        layoutInFlight = true
         layoutReady.value = false
         clearGesture()
     })
-    api.postRenderFinished.on(() => {
-        layoutReady.value = true
-    })
+    function finishLayout(success: boolean) {
+        layoutInFlight = false
+        layoutReady.value = success
+        // The worker resolves bounds against api.score. Do not replace that
+        // model while the previous layout's references are still in flight.
+        const redraw = renderQueued
+        const redisplay = displayQueued
+        renderQueued = false
+        displayQueued = false
+        if (redraw) render()
+        else if (redisplay) display()
+    }
+    api.postRenderFinished.on(() => finishLayout(true))
+    api.renderer.error.on(() => finishLayout(false))
     api.midiLoad.on((file) => prepareScoreMidi(file, props.arrangement))
     api.playerReady.on(() => {
         ready.value = true
@@ -338,7 +372,13 @@ onMounted(() => {
             )
     })
     api.beatMouseDown.on((beat) => {
-        if (gesture || props.tool) return
+        if (
+            gesture ||
+            props.tool ||
+            props.editingDisabled ||
+            renderedArrangement !== props.arrangement
+        )
+            return
         emit(
             'select',
             beat.voice.bar.staff.track.index,
@@ -369,11 +409,15 @@ watch(
 // different orders. Observe the committed control state before updating audio.
 watch(mixer, mix, { deep: true })
 watch(
-    [zoom, notation, () => props.arrangement.tracks.map((t) => mixer.value[t.id]?.visible ?? true)],
+    [
+        zoom,
+        notation,
+        () => props.arrangement.tracks.map((t) => mixer.value[t.id]?.visible ?? true).join(','),
+    ],
     display,
 )
 watch([rangeStart, rangeEnd, loop], range)
-watch(() => props.tool, clearGesture)
+watch([() => props.tool, () => props.editingDisabled], clearGesture)
 onBeforeUnmount(() => {
     clearTimeout(timer)
     document.removeEventListener('visibilitychange', pauseHidden)
@@ -475,7 +519,7 @@ onBeforeUnmount(() => {
                 <div
                     ref="host"
                     class="alpha-score"
-                    :class="{ 'score-placing': tool }"
+                    :class="{ 'score-placing': tool && !editingDisabled }"
                     :aria-busy="!layoutReady || renderedArrangement !== arrangement"
                     @pointerdown="pointerDown"
                     @pointermove="pointerMove"

@@ -7,7 +7,7 @@ import type { Song } from '../domain/song'
 import { accountGet, accountRequest, type Account } from '../accounts/client'
 import { sharedContent, type OwnedPublication, type CatalogSong } from '../community/model'
 import { parseLyrics } from '../domain/parser'
-import { t } from '../i18n/en'
+import { scoreText, t } from '../i18n/en'
 import ShareLink from './ShareLink.vue'
 
 const props = defineProps<{ song: Song; account: Account }>()
@@ -46,11 +46,14 @@ onMounted(async () => {
 async function submit() {
     if (busy.value || !accepted.value) return
     const parsed = parseLyrics(content.value.lyrics)
+    if (!publishableScores(content.value.arrangements)) {
+        error.value = scoreText.incomplete
+        return
+    }
     if (
-        !publishableScores(content.value.arrangements) ||
-        (content.value.lyrics.trim()
+        content.value.lyrics.trim()
             ? parsed.errors.length || !parsed.items.some((item) => item.kind === 'lyric')
-            : !content.value.arrangements?.length)
+            : !content.value.arrangements?.length
     ) {
         error.value = t('invalidCodes')
         return

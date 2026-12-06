@@ -18,7 +18,7 @@ import {
     type Arrangement,
     type ScoreEvent,
 } from './score'
-import { noteEntry, writeNoteEntry } from './scoreEntry'
+import { noteEntry, remainingRests, writeNoteEntry } from './scoreEntry'
 import { newSong } from './song'
 import { Library, openLibrary } from '../storage/library'
 import {
@@ -325,4 +325,27 @@ it('fills a triplet slot without changing the other notes or rests in its group'
     writeNoteEntry(events, next, tool, { pitch: 67, string: 1, fret: 3, spelling: 'auto' })
     expect(events.map((event) => event.notes[0]?.pitch)).toEqual([64, 67, undefined])
     expect(events.every((event) => event.triplet)).toBe(true)
+})
+
+it('fills fractional remainders and preserves the exact slots of an open triplet group', () => {
+    const source = ensemble().tracks[0]!.staves[0]!.measures[0]!.voices[0]!.events[0]!
+    const dotted: ScoreEvent = { ...source, duration: 64, dots: 2, triplet: false }
+    const rests = remainingRests([dotted], 384)!
+    expect(rests.reduce((sum, rest) => sum + eventTicks(rest), eventTicks(dotted))).toBe(384)
+
+    const tool = { duration: 8, triplet: true } as const
+    const first = { ...source, ...tool, dots: 0 } as const
+    const events: ScoreEvent[] = [first]
+    const completion = remainingRests(events, 384)!
+    expect(completion.slice(0, 2)).toEqual(Array.from({ length: 2 }, () => ({ ...tool, dots: 0 })))
+    expect(completion.reduce((sum, rest) => sum + eventTicks(rest), eventTicks(first))).toBe(384)
+
+    const third = noteEntry(events, 64, tool, 384)!
+    expect(third.tick).toBe(64)
+    writeNoteEntry(events, third, tool, { pitch: 65, string: 1, fret: 1, spelling: 'auto' })
+    expect(events.map((event) => [eventTicks(event), event.notes[0]?.pitch])).toEqual([
+        [32, source.notes[0]!.pitch],
+        [32, undefined],
+        [32, 65],
+    ])
 })

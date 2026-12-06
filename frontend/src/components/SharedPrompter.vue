@@ -22,6 +22,7 @@ watch(
             current = false
         })
         song.value = undefined
+        showScores.value = false
         error.value = ''
         loading.value = true
         try {

@@ -561,6 +561,8 @@ export const scoreText = {
     addChord: 'Add note to selected chord',
     appendRest: 'Append rest',
     fillRests: 'Fill remaining time with rests',
+    fillRestsError:
+        'The remaining time cannot be filled with rests. Adjust the rhythm in this measure.',
     deleteEvent: 'Delete selected event',
     deleteNote: 'Delete note',
     addMeasure: 'Add measure',

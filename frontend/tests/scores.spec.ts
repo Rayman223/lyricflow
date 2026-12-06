@@ -71,8 +71,12 @@ test('creates visual scores, retains incomplete drafts and supports independent 
 })
 
 async function notePoint(symbol: Locator) {
-    await symbol.scrollIntoViewIfNeeded()
-    return symbol.evaluate((element) => {
+    return symbol.evaluate(async (element) => {
+        // Center the glyph outside the sticky heading and let Chromium commit the scroll.
+        element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        )
         const transform = (element as SVGGraphicsElement).getScreenCTM()!
         // alphaTab positions its music glyphs relative to the staff via the SVG baseline.
         const { x, y } = new DOMPoint(3, 0).matrixTransform(transform)
@@ -87,8 +91,10 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await page.goto('/')
     await page.getByRole('button', { name: 'New song' }).click()
     await page.getByLabel('Title', { exact: true }).fill('Direct score entry')
-    await page.getByRole('button', { name: 'New arrangement' }).click()
+    const create = page.getByRole('button', { name: 'New arrangement' })
+    await create.click()
     const workspace = page.getByRole('dialog', { name: 'Score workspace' })
+    await expect(workspace).toHaveJSProperty('open', true)
     const host = workspace.locator('.alpha-score')
     const rests = host.locator('svg text').filter({ hasText: '' })
     for (const name of ['Straight notes', 'Triplet notes']) {
@@ -150,6 +156,7 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await expect(events.nth(1)).toContainText(/G4.*1\/4/)
 
     await workspace.getByRole('button', { name: 'Back to song' }).click()
+    await expect(create).toBeFocused()
     await expect(page.getByText('Draft saved on device', { exact: true })).toBeVisible()
     await page.reload()
     await page.getByRole('button', { name: 'Continue editing', exact: true }).click()
@@ -599,4 +606,25 @@ test('edits piano chords and voices, bass tablature, drum triplets and passage c
         w.getByRole('combobox', { name: 'Measure', exact: true }).locator('option'),
     ).toHaveCount(2)
     await expect(w.getByText(/Musical errors/)).toHaveCount(0)
+})
+
+test('adds the corresponding voice to a new measure when earlier measures already have four', async ({
+    page,
+}) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New song' }).click()
+    await page.getByRole('button', { name: 'New arrangement' }).click()
+    const workspace = page.getByRole('dialog', { name: 'Score workspace' })
+    await workspace.getByText('Detailed editing', { exact: true }).click()
+    const addVoice = workspace.getByRole('button', { name: 'Add voice', exact: true })
+    const voice = workspace.getByRole('combobox', { name: 'Voice', exact: true })
+    for (let index = 1; index < 4; index++) {
+        await addVoice.click()
+        await expect(voice).toHaveValue(String(index))
+    }
+    await workspace.getByRole('button', { name: 'Add measure', exact: true }).click()
+    await addVoice.click()
+    await expect(voice).toHaveValue('1')
+    await workspace.getByRole('combobox', { name: 'Measure', exact: true }).selectOption('0')
+    await expect(voice.locator('option')).toHaveCount(4)
 })

@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use Illuminate\Contracts\Validation\ImplicitRule;
+use Illuminate\Validation\ClosureValidationRule;
+
 class Score
 {
     public const TUNINGS = ['guitar' => [64, 59, 55, 50, 45, 40], 'bass' => [43, 38, 33, 28]];
@@ -10,16 +13,23 @@ class Score
 
     public static function rules(string $prefix): array
     {
-        return [$prefix => ['sometimes', function ($attribute, $value, $fail): void {
-            if (! self::structure($value)) {
+        // An optional field can be absent, but Laravel skips non-implicit rules on blank strings.
+        $structure = new class(function ($attribute, $value, $fail): void {
+            if (! Score::structure($value)) {
                 $fail('Unsupported score format or technical limit exceeded. Update the app or shorten the score; your local draft is kept.');
             }
-        }]];
+        }) extends ClosureValidationRule implements ImplicitRule {};
+
+        return [$prefix => ['sometimes', $structure]];
     }
 
     public static function structure(mixed $value): bool
     {
-        if (! is_array($value) || ! array_is_list($value) || strlen(json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)) > 1000000) {
+        if (! is_array($value) || ! array_is_list($value)) {
+            return false;
+        }
+        $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS);
+        if ($json === false || strlen($json) > 1000000) {
             return false;
         }
         $ids = [];

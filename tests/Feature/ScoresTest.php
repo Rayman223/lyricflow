@@ -113,6 +113,28 @@ class ScoresTest extends TestCase
         $this->publish($content, (string) Str::uuid())->assertUnprocessable();
     }
 
+    public function test_blank_arrangements_are_rejected_instead_of_overwriting_scores(): void
+    {
+        $song = $this->song();
+        $key = 'song.'.$song['id'];
+        $op = ['id' => (string) Str::uuid(), 'key' => $key, 'baseRevision' => 0, 'value' => ['song' => $song, 'draft' => null]];
+        $this->sync($op)->assertOk();
+        $content = $this->content();
+        $this->publish($content, $song['id'])->assertOk();
+
+        foreach (['', '   '] as $blank) {
+            $update = [...$song, 'arrangements' => $blank];
+            $this->sync([...$op, 'id' => (string) Str::uuid(), 'baseRevision' => 1, 'value' => ['song' => $update, 'draft' => null]])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('value.song.arrangements');
+            $this->publish([...$content, 'lyrics' => 'Valid lyrics', 'arrangements' => $blank], $song['id'], 1)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('content.arrangements');
+        }
+        $this->sync($op)->assertOk()->assertJsonPath('records.0.value.song.arrangements', $song['arrangements']);
+        $this->assertDatabaseCount('publication_revisions', 1);
+    }
+
     public function test_structural_limits_privacy_and_unsupported_data_are_enforced(): void
     {
         $song = $this->song();
@@ -137,6 +159,7 @@ class ScoresTest extends TestCase
     public function test_durations_ties_chords_and_drum_pitches_match_the_browser_contract(): void
     {
         $a = $this->score();
+        $this->assertFalse(Score::structure([[...$a, 'tempo' => INF]]));
         $this->assertTrue(Score::playable($a));
         $voice = &$a['tracks'][0]['staves'][0]['measures'][0]['voices'][0];
         $e = $voice['events'][0];

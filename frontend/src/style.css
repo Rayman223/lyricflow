@@ -1228,12 +1228,15 @@ fieldset {
     flex: 1 1 16rem;
     text-align: left;
 }
+.modal-fullscreen[open] {
+    display: block;
+}
 .score-workspace {
-    position: fixed;
-    inset: 0;
-    z-index: 150;
+    width: 100%;
+    height: 100%;
     overflow: auto;
     overflow-anchor: none;
+    overscroll-behavior: contain;
     padding: clamp(0.5rem, 2vw, 2rem);
     background: var(--bg);
     color: var(--text);

@@ -349,6 +349,7 @@ async function insert() {
             </fieldset>
             <ScoresPanel
                 :arrangements="model.arrangements"
+                :busy="busy"
                 editable
                 :status="
                     savedState === 'saved'

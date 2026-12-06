@@ -9,10 +9,16 @@ import {
 } from '../domain/score'
 import { scoreText as s } from '../i18n/en'
 const ScoreWorkspace = defineAsyncComponent(() => import('./ScoreWorkspace.vue'))
-const props = defineProps<{ arrangements?: Arrangement[]; editable?: boolean; status?: string }>()
+const props = defineProps<{
+    arrangements?: Arrangement[]
+    editable?: boolean
+    status?: string
+    busy?: boolean
+}>()
 const emit = defineEmits<{ change: [value: Arrangement[]] }>()
 const opened = ref<string>(),
     error = ref('')
+const trigger = ref<HTMLElement>()
 function update(value: Arrangement[]) {
     if (!scoreStructure(value)) {
         error.value = s.limit
@@ -22,9 +28,13 @@ function update(value: Arrangement[]) {
     emit('change', JSON.parse(JSON.stringify(value)))
     return true
 }
-function create() {
+function open(id: string, event: MouseEvent) {
+    trigger.value = event.currentTarget as HTMLElement
+    opened.value = id
+}
+function create(event: MouseEvent) {
     const a = newArrangement()
-    if (update([...(props.arrangements ?? []), a])) opened.value = a.id
+    if (update([...(props.arrangements ?? []), a])) open(a.id, event)
 }
 function remove(id: string) {
     if (confirm(s.deleteConfirm)) update((props.arrangements ?? []).filter((a) => a.id !== id))
@@ -43,7 +53,7 @@ function rename(a: Arrangement) {
         <p v-if="error" role="alert" class="notice error">{{ error }}</p>
         <ul class="plain-list">
             <li v-for="a in arrangements" :key="a.id" class="score-list-row">
-                <button @click="opened = a.id">
+                <button @click="open(a.id, $event)">
                     {{ a.name || s.untitled }} · {{ a.tracks.length }} {{ s.tracks }} ·
                     {{ a.tempo }} BPM
                 </button>
@@ -67,6 +77,8 @@ function rename(a: Arrangement) {
                 :arrangement="a"
                 :siblings="arrangements?.filter((item) => item.id !== a.id)"
                 :readonly="!editable"
+                :busy="busy"
+                :return-focus="trigger"
                 :status="status"
                 @close="opened = undefined"
                 @change="update(arrangements!.map((item) => (item.id === a.id ? $event : item)))"
