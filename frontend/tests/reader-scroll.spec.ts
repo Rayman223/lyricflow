@@ -399,3 +399,36 @@ test('schedules animation frames only while the prompter transport runs', async 
     await expect(button('Start')).toBeVisible()
     await expectIdle()
 })
+
+for (const [mode, setting, value] of [
+    ['line', 'Song BPM', '90'],
+    ['pixels', 'Pixels / second', '60'],
+]) {
+    test(`cancels the pending frame when changing ${setting} ends playback`, async ({ page }) => {
+        await page.clock.install({ time: new Date('2026-10-19T12:00:00Z') })
+        await openReader(page, mode, '[line beats=1] Single lyric')
+        await page.clock.pauseAt(new Date('2026-10-19T12:01:00Z'))
+        await page.evaluate(() => {
+            document.body.dataset.frameRan = 'false'
+            // Let playback time elapse before the browser delivers its next frame.
+            window.requestAnimationFrame = (callback) =>
+                window.setTimeout(() => {
+                    document.body.dataset.frameRan = 'true'
+                    callback(performance.now())
+                }, 20_000)
+            window.cancelAnimationFrame = (id) => window.clearTimeout(id)
+        })
+
+        const start = page.getByRole('button', { name: 'Start', exact: true })
+        await start.click()
+        await page.clock.runFor(10_000)
+        await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+
+        const input = page.getByLabel(setting, { exact: true })
+        await input.fill(value)
+        await input.blur()
+        await expect(start).toBeVisible()
+        await page.clock.runFor(10_100)
+        await expect(page.locator('body')).toHaveAttribute('data-frame-ran', 'false')
+    })
+}

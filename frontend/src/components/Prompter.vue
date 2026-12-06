@@ -80,6 +80,7 @@ const continuous =
 
 function sync() {
     state.value = engine.state
+    if (!running.value) stopFrame()
     index.value = engine.index
     progress.value = engine.progress
     beat.value = engine.beat
@@ -291,7 +292,6 @@ function click() {
 }
 
 function pausePlayback() {
-    stopFrame()
     engine.pause(performance.now())
     oscillator?.stop()
     sync()
@@ -381,11 +381,9 @@ function seek(i: number) {
         engine.state = 'paused'
     }
     sync()
-    if (!running.value) stopFrame()
     recenter()
 }
 function restart() {
-    stopFrame()
     engine.pause(performance.now())
     engine.seek(0, performance.now())
     engine.state = 'ready'
