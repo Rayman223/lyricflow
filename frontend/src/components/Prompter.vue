@@ -52,8 +52,7 @@ const viewportHeight = ref(400)
 const message = ref(''),
     audioMessage = ref('')
 const wakeState = ref<'idle' | 'pending' | 'held' | 'unavailable' | 'released'>('idle')
-let frame = 0,
-    observer: ResizeObserver | undefined
+let frame: number | undefined, observer: ResizeObserver | undefined
 let wake: WakeLockSentinel | undefined
 let wakeRequest = 0
 let audio: AudioContext | undefined
@@ -81,6 +80,7 @@ const continuous =
 
 function sync() {
     state.value = engine.state
+    if (!running.value) stopFrame()
     index.value = engine.index
     progress.value = engine.progress
     beat.value = engine.beat
@@ -205,12 +205,25 @@ function guardScroll() {
 // A bold active row can wrap differently while the total track height stays equal.
 watch(index, () => measure(), { flush: 'post' })
 
+// Ready, paused, and finished views update from user input and ResizeObserver.
+// Only the running transport needs to keep the browser's animation loop alive.
+function scheduleFrame() {
+    if (!disposed && !manual.value && running.value && frame === undefined)
+        frame = requestAnimationFrame(loop)
+}
+
+function stopFrame() {
+    if (frame === undefined) return
+    cancelAnimationFrame(frame)
+    frame = undefined
+}
+
 function loop(now: number) {
-    const wasRunning = running.value
+    frame = undefined
     engine.tick(now)
     sync()
-    renderPosition(now, wasRunning && !running.value)
-    frame = requestAnimationFrame(loop)
+    renderPosition(now, !running.value)
+    scheduleFrame()
 }
 
 async function requestWake() {
@@ -308,7 +321,6 @@ async function openManual() {
     browsedPosition = captureBrowsedPosition()
     if (running.value) pausePlayback()
     const startLine = manualStartLine()
-    cancelAnimationFrame(frame)
     manual.value = true
     await nextTick()
     const element = manualViewport.value
@@ -335,7 +347,6 @@ async function closeManual() {
         positionCountdown()
     } else renderPosition(performance.now(), true)
     readLyricsButton.value?.focus({ preventScroll: true })
-    frame = requestAnimationFrame(loop)
 }
 
 function escapeManual(event: KeyboardEvent) {
@@ -359,6 +370,7 @@ function toggle() {
     lastBeat = -1
     engine.start(performance.now())
     sync()
+    scheduleFrame()
     recenter()
     void requestWake()
 }
@@ -419,6 +431,7 @@ async function changeFont() {
     emit('settings', { fontSize: engine.settings.fontSize })
 }
 function close() {
+    stopFrame()
     engine.pause(performance.now())
     releaseWake()
     emit('close')
@@ -435,11 +448,10 @@ onMounted(async () => {
     window.addEventListener('pagehide', background)
     window.addEventListener('pageshow', requestWake)
     void requestWake()
-    frame = requestAnimationFrame(loop)
 })
 onBeforeUnmount(() => {
     disposed = true
-    cancelAnimationFrame(frame)
+    stopFrame()
     observer?.disconnect()
     releaseWake()
     document.removeEventListener('visibilitychange', visibilityChanged)

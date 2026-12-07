@@ -361,3 +361,74 @@ test('touch browses a tall lyric through resizing without changing the playback 
     await expect.poll(top).toBeLessThan(10)
     await expect(page.locator('.lyric-row.active')).toHaveText('First')
 })
+
+test('schedules animation frames only while the prompter transport runs', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-10-19T12:00:00Z') })
+    await openReader(page, 'line', '[line beats=1] Single lyric', '1')
+    await page.evaluate(() => {
+        const requestFrame = window.requestAnimationFrame.bind(window)
+        document.body.dataset.frames = '0'
+        window.requestAnimationFrame = (callback) => {
+            document.body.dataset.frames = String(Number(document.body.dataset.frames) + 1)
+            return requestFrame(callback)
+        }
+    })
+    const frameCount = () => page.evaluate(() => Number(document.body.dataset.frames))
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.clock.pauseAt(new Date('2026-10-19T12:01:00Z'))
+    const expectIdle = async () => {
+        const previous = await frameCount()
+        await page.clock.runFor(250)
+        expect(await frameCount()).toBe(previous)
+    }
+
+    await expectIdle()
+    await button('Start').click()
+    await expect(page.getByText('Get ready', { exact: true }).first()).toBeVisible()
+    await page.clock.runFor(250)
+    expect(await frameCount()).toBeGreaterThan(0)
+
+    await button('Pause').click()
+    await expectIdle()
+    await button('Read lyrics').click()
+    await button('Back to prompter').click()
+    await expectIdle()
+
+    await button('Resume').click()
+    await page.clock.runFor(2200)
+    await expect(button('Start')).toBeVisible()
+    await expectIdle()
+})
+
+for (const [mode, setting, value] of [
+    ['line', 'Song BPM', '90'],
+    ['pixels', 'Pixels / second', '60'],
+]) {
+    test(`cancels the pending frame when changing ${setting} ends playback`, async ({ page }) => {
+        await page.clock.install({ time: new Date('2026-10-19T12:00:00Z') })
+        await openReader(page, mode, '[line beats=1] Single lyric')
+        await page.clock.pauseAt(new Date('2026-10-19T12:01:00Z'))
+        await page.evaluate(() => {
+            document.body.dataset.frameRan = 'false'
+            // Let playback time elapse before the browser delivers its next frame.
+            window.requestAnimationFrame = (callback) =>
+                window.setTimeout(() => {
+                    document.body.dataset.frameRan = 'true'
+                    callback(performance.now())
+                }, 20_000)
+            window.cancelAnimationFrame = (id) => window.clearTimeout(id)
+        })
+
+        const start = page.getByRole('button', { name: 'Start', exact: true })
+        await start.click()
+        await page.clock.runFor(10_000)
+        await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+
+        const input = page.getByLabel(setting, { exact: true })
+        await input.fill(value)
+        await input.blur()
+        await expect(start).toBeVisible()
+        await page.clock.runFor(10_100)
+        await expect(page.locator('body')).toHaveAttribute('data-frame-ran', 'false')
+    })
+}
