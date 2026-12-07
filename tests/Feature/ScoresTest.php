@@ -101,11 +101,33 @@ class ScoresTest extends TestCase
         $this->getJson('/api/community/mine')->assertUnauthorized();
     }
 
+    public function test_implicit_rests_complete_measures_for_publication_and_interrupt_ties(): void
+    {
+        $content = $this->content();
+        $a = &$content['arrangements'][0];
+        $events = &$a['tracks'][0]['staves'][0]['measures'][0]['voices'][0]['events'];
+        $events[0]['duration'] = 4;
+        $events[0]['notes'][0]['tie'] = true;
+        $this->assertFalse(Score::playable($a));
+        $events[0]['notes'][0]['tie'] = false;
+
+        foreach ($a['tracks'] as &$track) {
+            foreach ($track['staves'] as &$staff) {
+                $staff['measures'][1]['voices'][0]['events'] = [];
+            }
+        }
+        unset($track, $staff);
+
+        $this->assertTrue(Score::playable($a));
+        $this->publish($content, (string) Str::uuid())->assertOk()
+            ->assertJsonPath('publication.content.arrangements', $content['arrangements']);
+    }
+
     public function test_invalid_musical_arrangements_cannot_publish_even_alongside_valid_lyrics(): void
     {
         $content = $this->content();
         $content['lyrics'] = 'Valid lyrics';
-        $content['arrangements'][0]['tracks'][0]['staves'][0]['measures'][0]['voices'][0]['events'][0]['duration'] = 4;
+        $content['arrangements'][0]['tracks'][0]['staves'][0]['measures'][0]['voices'][0]['events'][0]['dots'] = 1;
         $this->publish($content, (string) Str::uuid())->assertUnprocessable();
         $this->assertDatabaseCount('publications', 0);
         $content['arrangements'] = [];

@@ -43,13 +43,13 @@ test('creates visual scores, retains incomplete drafts and supports independent 
     await workspace.getByLabel('Arrangement tempo').click()
     await expect(workspace.getByRole('button', { name: 'Play / resume' })).toBeDisabled()
     await workspace.getByRole('button', { name: 'Append note', exact: true }).click()
-    await workspace.getByRole('button', { name: 'Fill remaining time with rests' }).click()
-    await expect(workspace.getByText('Musical errors')).toHaveCount(0)
-    await workspace.getByRole('button', { name: 'Add measure', exact: true }).click()
-    await expect(workspace.getByText(/Musical errors/)).toBeVisible()
-    await workspace.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(workspace.getByText(/Musical errors/)).toHaveCount(0)
+    await workspace.getByRole('button', { name: 'Add measure', exact: true }).click()
+    await expect(workspace.getByText(/Musical errors/)).toHaveCount(0)
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).click()
     await workspace.getByRole('button', { name: 'Redo', exact: true }).click()
+    await workspace.getByRole('button', { name: 'Fill remaining time with rests' }).click()
+    await workspace.getByRole('button', { name: 'Append note', exact: true }).click()
     await expect(workspace.getByText(/Musical errors/)).toBeVisible()
     await workspace.getByRole('button', { name: 'Back to song' }).click()
     await expect(page.getByText('Draft saved on device', { exact: true })).toBeVisible()
@@ -84,7 +84,7 @@ async function notePoint(symbol: Locator) {
     })
 }
 
-test('distinguishes guide rests and validates a second measure of four entered rests', async ({
+test('keeps an untouched second measure complete with four rests after reopening the draft', async ({
     page,
 }) => {
     await page.goto('/')
@@ -95,36 +95,30 @@ test('distinguishes guide rests and validates a second measure of four entered r
     const host = workspace.locator('.alpha-score')
     const quarterRests = host.locator('svg text').filter({ hasText: '' })
     const errors = workspace.locator('.score-errors')
-    const place = async (slot: Locator) => {
-        await expect(host).toHaveAttribute('aria-busy', 'false')
-        const { x, y } = await notePoint(slot)
-        await page.touchscreen.tap(x, y)
-        await expect(host).toHaveAttribute('aria-busy', 'false')
-    }
+    const play = workspace.getByRole('button', { name: 'Play / resume' })
 
+    await expect(quarterRests).toHaveCount(4)
     await workspace.getByRole('button', { name: 'Whole note', exact: true }).tap()
-    await place(quarterRests.first())
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+    const { x, y } = await notePoint(quarterRests.first())
+    await page.touchscreen.tap(x, y)
+    await expect(quarterRests).toHaveCount(0)
     await expect(errors).toHaveCount(0)
 
     await workspace.getByRole('button', { name: 'Add measure', exact: true }).tap()
-    await workspace.getByRole('button', { name: 'Rest', exact: true }).tap()
-    await workspace.getByRole('button', { name: 'Quarter note', exact: true }).tap()
     await expect(quarterRests).toHaveCount(4)
-    for (let i = 0; i < 4; i++) {
-        const slot = quarterRests.nth(i)
-        await expect(errors).toContainText('measure 2, voice 1: fill exactly 4/4.')
-        await expect(slot).toHaveCSS('fill', 'rgb(76, 104, 144)')
-        await place(slot)
-        await expect(slot).toHaveCSS('fill', 'rgb(0, 0, 0)')
-    }
+    await expect(quarterRests.first()).toHaveCSS('fill', 'rgb(0, 0, 0)')
     await expect(errors).toHaveCount(0)
+    await expect(play).toBeEnabled()
 
-    await workspace.getByRole('button', { name: 'Undo', exact: true }).tap()
-    await expect(errors).toContainText('measure 2, voice 1: fill exactly 4/4.')
-    await expect(quarterRests.last()).toHaveCSS('fill', 'rgb(76, 104, 144)')
-    await workspace.getByRole('button', { name: 'Redo', exact: true }).tap()
+    await workspace.getByRole('button', { name: 'Back to song' }).tap()
+    await expect(page.getByText('Draft saved on device', { exact: true })).toBeVisible()
+    await page.reload()
+    await page.getByRole('button', { name: 'Continue editing', exact: true }).click()
+    await page.getByRole('button', { name: /Arrangement · 1 tracks/ }).click()
+    await expect(quarterRests).toHaveCount(4)
     await expect(errors).toHaveCount(0)
-    await expect(quarterRests.last()).toHaveCSS('fill', 'rgb(0, 0, 0)')
+    await expect(play).toBeEnabled()
 })
 
 test('places straight and triplet rests and keeps the selected duration when Rest is turned off', async ({

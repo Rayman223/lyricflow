@@ -306,7 +306,7 @@ function render() {
     error.value = ''
     ready.value = false
     try {
-        rendered = alphaScore(props.arrangement, props.editable)
+        rendered = alphaScore(props.arrangement)
         renderedArrangement = props.arrangement
         display()
         mix()

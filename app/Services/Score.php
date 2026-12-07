@@ -104,12 +104,24 @@ class Score
         return 384 / $e['duration'] * ($e['dots'] === 2 ? 1.75 : ($e['dots'] === 1 ? 1.5 : 1)) * ($e['triplet'] ? 2 / 3 : 1);
     }
 
+    private static function voiceTicks(array $events): float
+    {
+        return array_sum(array_map(self::ticks(...), $events));
+    }
+
+    private static function canWriteRests(float $ticks): bool
+    {
+        // Ordinary rests can express these short values and all multiples of 1.5 from 15 onwards.
+        return fmod($ticks, 1.5) === 0.0 && ($ticks >= 15 || in_array($ticks, [0.0, 6.0, 9.0, 10.5, 12.0], true));
+    }
+
     public static function playable(array $a): bool
     {
         if (! self::structure([$a]) || trim($a['name']) === '' || $a['tempo'] < 20 || $a['tempo'] > 300 || ! $a['tracks']) {
             return false;
         }
         $sounding = false;
+        $measureTicks = $a['numerator'] * 384 / $a['denominator'];
         foreach ($a['tracks'] as $t) {
             if (trim($t['name']) === '') {
                 return false;
@@ -119,7 +131,12 @@ class Score
                 for ($vi = 0; $vi < 4; $vi++) {
                     $sequence = [];
                     foreach ($s['measures'] as $m) {
-                        array_push($sequence, ...($m['voices'][$vi]['events'] ?? []) ?: [null]);
+                        $events = $m['voices'][$vi]['events'] ?? [];
+                        array_push($sequence, ...$events);
+                        if (self::voiceTicks($events) < $measureTicks) {
+                            // A tie cannot skip the implicit rest at the end of a measure.
+                            $sequence[] = null;
+                        }
                     }
                     foreach ($sequence as $index => $event) {
                         if ($event) {
@@ -128,10 +145,7 @@ class Score
                     }
                 }
                 foreach ($s['measures'] as $m) {
-                    foreach ($m['voices'] as $vi => $v) {
-                        if (array_sum(array_map(self::ticks(...), $v['events'])) != $a['numerator'] * 384 / $a['denominator']) {
-                            return false;
-                        }
+                    foreach ($m['voices'] as $v) {
                         $triplets = 0;
                         $duration = 0;
                         foreach ($v['events'] as $e) {
@@ -169,7 +183,8 @@ class Score
                                 }
                             }
                         }
-                        if ($triplets) {
+                        $pending = $triplets ? (3 - $triplets) * (256 / $duration) : 0;
+                        if (! self::canWriteRests($measureTicks - self::voiceTicks($v['events']) - $pending)) {
                             return false;
                         }
                     }

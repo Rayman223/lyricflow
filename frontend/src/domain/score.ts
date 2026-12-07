@@ -96,6 +96,61 @@ export function eventTicks(event: ScoreRhythm): number {
 export function barTicks(a: Arrangement): number {
     return (a.numerator * 384) / a.denominator
 }
+export function voiceTicks(events: readonly ScoreRhythm[]): number {
+    return events.reduce((ticks, event) => ticks + eventTicks(event), 0)
+}
+const restValues = durations
+    .flatMap((duration) => ([0, 1, 2] as const).map((dots) => ({ duration, dots, triplet: false })))
+    .sort((a, b) => eventTicks(b) - eventTicks(a))
+
+function canWriteRests(ticks: number) {
+    // At 96 ticks per quarter, the shortest ordinary rests are 6, 9 and 10.5
+    // ticks. Together they can express all multiples of 1.5 from 15 onwards.
+    return ticks % 1.5 === 0 && (ticks >= 15 || [0, 6, 9, 10.5, 12].includes(ticks))
+}
+
+export function restRhythms(ticks: number, preferredMax = Infinity): ScoreRhythm[] | undefined {
+    if (!canWriteRests(ticks)) return
+    const rests: ScoreRhythm[] = []
+    while (ticks > 0) {
+        const fits = (value: ScoreRhythm) => canWriteRests(ticks - eventTicks(value))
+        const next =
+            restValues.find((value) => eventTicks(value) <= preferredMax && fits(value)) ??
+            restValues.find(fits)!
+        rests.push(next)
+        ticks -= eventTicks(next)
+    }
+    return rests
+}
+
+export function pendingTripletRests(events: readonly ScoreRhythm[]): ScoreRhythm[] {
+    const last = events.at(-1)
+    if (!last?.triplet || last.dots) return []
+    let count = 0
+    for (let i = events.length - 1; i >= 0; i--) {
+        const event = events[i]!
+        if (!event.triplet || event.dots || event.duration !== last.duration) break
+        count++
+    }
+    const missing = (3 - (count % 3)) % 3
+    return Array.from({ length: missing }, () => ({
+        duration: last.duration,
+        dots: 0,
+        triplet: true,
+    }))
+}
+
+export function remainingRests(
+    events: readonly ScoreRhythm[],
+    measureTicks: number,
+    preferredMax = Infinity,
+) {
+    const pending = pendingTripletRests(events)
+    const remaining = measureTicks - voiceTicks(events) - voiceTicks(pending)
+    const rests = restRhythms(remaining, preferredMax)
+    return rests && [...pending, ...rests]
+}
+
 export function cloneMusic<T>(value: T): T {
     // Regenerate all stable identifiers when duplicating a passage/arrangement.
     return JSON.parse(JSON.stringify(value), (key, item) => (key === 'id' ? uid() : item)) as T
@@ -258,22 +313,23 @@ export function arrangementErrors(a: Arrangement): string[] {
     if (a.tempo < 20 || a.tempo > 300) errors.push('Tempo must be between 20 and 300 BPM.')
     if (!a.tracks.length) errors.push('Add at least one track.')
     let sounding = false
+    const measureTicks = barTicks(a)
     for (const t of a.tracks) {
         if (!t.name.trim()) errors.push('Give every track a name.')
         for (const s of t.staves) {
             const nextEvents = new Map<string, ScoreEvent | undefined>()
             for (let vi = 0; vi < 4; vi++) {
-                const sequence: (ScoreEvent | undefined)[] = s.measures.flatMap((m) =>
-                    m.voices[vi]?.events.length ? m.voices[vi]!.events : [undefined],
-                )
+                const sequence: (ScoreEvent | undefined)[] = s.measures.flatMap((m) => {
+                    const events = m.voices[vi]?.events ?? []
+                    // Implicit trailing rests interrupt ties, just like written rests.
+                    return voiceTicks(events) < measureTicks ? [...events, undefined] : events
+                })
                 for (const [index, event] of sequence.entries())
                     if (event) nextEvents.set(event.id, sequence[index + 1])
             }
             for (const [mi, m] of s.measures.entries())
                 for (const [vi, v] of m.voices.entries()) {
                     const label = `${t.name}, ${s.clef}, measure ${mi + 1}, voice ${vi + 1}`
-                    if (v.events.reduce((sum, e) => sum + eventTicks(e), 0) !== barTicks(a))
-                        errors.push(`${label}: fill exactly ${a.numerator}/${a.denominator}.`)
                     let triplets = 0,
                         tripletDuration = 0
                     for (const e of v.events) {
@@ -321,7 +377,16 @@ export function arrangementErrors(a: Arrangement): string[] {
                             }
                         }
                     }
-                    if (triplets) errors.push(`${label}: complete the triplet group.`)
+                    const remaining =
+                        measureTicks -
+                        voiceTicks(v.events) -
+                        voiceTicks(pendingTripletRests(v.events))
+                    if (!canWriteRests(remaining)) {
+                        errors.push(
+                            `${label}: durations do not fit in ${a.numerator}/${a.denominator}.`,
+                        )
+                        if (triplets) errors.push(`${label}: complete the triplet group.`)
+                    }
                 }
         }
     }

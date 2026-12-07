@@ -1,16 +1,18 @@
 import { midi, model, Settings } from '@coderline/alphatab'
-import { barTicks, drumPitches, tunings, type Arrangement, type ScoreEvent } from './score'
-import { remainingRests } from './scoreEntry'
-
-const guideRestStyle = new model.BeatStyle()
-const guideRestColor = new model.Color(76, 104, 144)
-guideRestStyle.colors.set(model.BeatSubElement.StandardNotationRests, guideRestColor)
-guideRestStyle.colors.set(model.BeatSubElement.GuitarTabRests, guideRestColor)
+import {
+    barTicks,
+    drumPitches,
+    remainingRests,
+    tunings,
+    type Arrangement,
+    type ScoreEvent,
+} from './score'
 
 // alphaTab objects never enter IndexedDB or the wire format.
-export function alphaScore(a: Arrangement, editable = false): model.Score {
+export function alphaScore(a: Arrangement): model.Score {
     const score = new model.Score()
     score.title = a.name
+    const measureTicks = barTicks(a)
     for (let i = 0; i < a.bars.length; i++) {
         const master = new model.MasterBar()
         master.timeSignatureNumerator = a.numerator
@@ -62,23 +64,15 @@ export function alphaScore(a: Arrangement, editable = false): model.Score {
                     a.mode === 'minor' ? model.KeySignatureType.Minor : model.KeySignatureType.Major
                 staff.addBar(bar)
                 for (let vi = 0; vi < voiceCount; vi++) {
-                    const v = m.voices[vi]
                     const voice = new model.Voice()
                     bar.addVoice(voice)
-                    const events = [...(v?.events ?? [])]
-                    // Guide rests expose the unused part of a draft in the editor.
-                    // They exist solely in the rendered model until the time is filled.
-                    const guides =
-                        editable || !events.length
-                            ? (remainingRests(events, barTicks(a), 384 / a.denominator) ?? [])
-                            : []
-                    const displayed = [
+                    const events = m.voices[vi]?.events ?? []
+                    const rests = remainingRests(events, measureTicks, 384 / a.denominator) ?? []
+                    for (const e of [
                         ...events,
-                        ...guides.map((rhythm) => ({ ...rhythm, notes: [] })),
-                    ]
-                    for (const [index, e] of displayed.entries()) {
+                        ...rests.map((rhythm) => ({ ...rhythm, notes: [] })),
+                    ]) {
                         const beat = new model.Beat()
-                        if (editable && index >= events.length) beat.style = guideRestStyle
                         beat.duration = e.duration
                         beat.dots = e.dots
                         beat.isEmpty = false

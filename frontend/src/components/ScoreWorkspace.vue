@@ -9,9 +9,11 @@ import {
     durations,
     instruments,
     newTrack,
+    remainingRests,
     scoreStructure,
     tunings,
     uid,
+    voiceTicks,
     type Arrangement,
     type Duration,
     type Instrument,
@@ -22,7 +24,6 @@ import {
     frettedPitch,
     noteEntry,
     pitchName,
-    remainingRests,
     writeNoteEntry,
     type NoteTool,
 } from '../domain/scoreEntry'
@@ -343,10 +344,13 @@ function applyPointerEdit(edit: PointerEdit) {
             const measures = next.tracks[t]!.staves[st]!.measures
             const destination = measures[bar]!.voices[v]!.events
             const note = destination[edit.event]!.notes[edit.note]!
+            const earlier = measures[bar - 1]?.voices[v]?.events
             const previous =
                 edit.event > 0
                     ? destination[edit.event - 1]
-                    : measures[bar - 1]?.voices[v]?.events.at(-1)
+                    : earlier && voiceTicks(earlier) === barTicks(next)
+                      ? earlier.at(-1)
+                      : undefined
             const origin = previous?.notes.find(
                 (candidate) =>
                     candidate.tie &&

@@ -13,12 +13,13 @@ import {
     duplicateArrangement,
     eventTicks,
     newArrangement,
+    remainingRests,
     scoreStructure,
     uid,
     type Arrangement,
     type ScoreEvent,
 } from './score'
-import { noteEntry, remainingRests, writeNoteEntry } from './scoreEntry'
+import { noteEntry, writeNoteEntry } from './scoreEntry'
 import { newSong } from './song'
 import { Library, openLibrary } from '../storage/library'
 import {
@@ -46,6 +47,26 @@ it('converts standard guitar, bass, two piano staves and percussion without pers
     expect(score.tracks[4]!.playbackInfo.bank).toBe(128)
     expect(JSON.stringify(a)).toBe(before)
 })
+it('renders and validates implicit rests in partial and untouched measures', () => {
+    const a = ensemble()
+    const [first, second] = a.tracks[0]!.staves[0]!.measures
+    const note = first!.voices[0]!.events[0]!
+    note.duration = 4
+    note.notes[0]!.tie = true
+    expect(arrangementErrors(a).join()).toContain('tie needs')
+    note.notes[0]!.tie = false
+    second!.voices[0]!.events = []
+    expect(arrangementErrors(a)).toEqual([])
+
+    const bars = alphaScore(a).tracks[0]!.staves[0]!.bars
+    expect(bars[0]!.voices[0]!.beats.map((beat) => beat.isRest)).toEqual([false, true, true, true])
+    expect(bars[1]!.voices[0]!.beats.map((beat) => beat.playbackDuration)).toEqual([
+        960, 960, 960, 960,
+    ])
+    expect(bars[1]!.voices[0]!.beats.every((beat) => beat.isRest)).toBe(true)
+    expect(second!.voices[0]!.events).toEqual([])
+})
+
 it('keeps incomplete drafts, checks exact dotted and triplet durations and rejects broken ties and tablatures', () => {
     expect(arrangementErrors(newArrangement()).length).toBeGreaterThan(0)
     const a = ensemble(),
@@ -78,7 +99,9 @@ it('keeps incomplete drafts, checks exact dotted and triplet durations and rejec
     v.events[2]!.notes = []
     expect(arrangementErrors(a).join()).toContain('tie needs')
     v.events.pop()
-    expect(arrangementErrors(a).join()).toContain('triplet')
+    expect(arrangementErrors(a).join()).toContain('tie needs')
+    v.events[1]!.notes[0]!.tie = false
+    expect(arrangementErrors(a)).toEqual([])
 })
 it('preserves independent voices, chords, key signatures and note spelling in the adapter', () => {
     const a = ensemble(),

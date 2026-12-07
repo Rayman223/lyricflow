@@ -1,6 +1,7 @@
 import {
-    durations,
     eventTicks,
+    pendingTripletRests,
+    restRhythms,
     tunings,
     uid,
     type ScoreEvent,
@@ -10,61 +11,6 @@ import {
 
 export type NoteTool = Pick<ScoreRhythm, 'duration' | 'triplet'> & { rest?: boolean }
 export type NotePitch = Pick<ScoreNote, 'pitch' | 'spelling' | 'string' | 'fret'>
-
-const restValues = durations
-    .flatMap((duration) => ([0, 1, 2] as const).map((dots) => ({ duration, dots, triplet: false })))
-    .sort((a, b) => eventTicks(b) - eventTicks(a))
-
-function canWriteRests(ticks: number) {
-    // At 96 ticks per quarter, the shortest ordinary rests are 6, 9 and 10.5
-    // ticks. Together they can express all multiples of 1.5 from 15 onwards.
-    return ticks % 1.5 === 0 && (ticks >= 15 || [0, 6, 9, 10.5, 12].includes(ticks))
-}
-
-export function restRhythms(ticks: number, preferredMax = Infinity): ScoreRhythm[] | undefined {
-    if (!canWriteRests(ticks)) return
-    const rests: ScoreRhythm[] = []
-    while (ticks > 0) {
-        const fits = (value: ScoreRhythm) => canWriteRests(ticks - eventTicks(value))
-        const next =
-            restValues.find((value) => eventTicks(value) <= preferredMax && fits(value)) ??
-            restValues.find(fits)!
-        rests.push(next)
-        ticks -= eventTicks(next)
-    }
-    return rests
-}
-
-function pendingTripletRests(events: readonly ScoreEvent[]): ScoreRhythm[] {
-    const last = events.at(-1)
-    if (!last?.triplet || last.dots) return []
-    let count = 0
-    for (let i = events.length - 1; i >= 0; i--) {
-        const event = events[i]!
-        if (!event.triplet || event.dots || event.duration !== last.duration) break
-        count++
-    }
-    const missing = (3 - (count % 3)) % 3
-    return Array.from({ length: missing }, () => ({
-        duration: last.duration,
-        dots: 0,
-        triplet: true,
-    }))
-}
-
-export function remainingRests(
-    events: readonly ScoreEvent[],
-    measureTicks: number,
-    preferredMax = Infinity,
-) {
-    const pending = pendingTripletRests(events)
-    const remaining = [...events, ...pending].reduce(
-        (ticks, event) => ticks - eventTicks(event),
-        measureTicks,
-    )
-    const rests = restRhythms(remaining, preferredMax)
-    return rests && [...pending, ...rests]
-}
 
 export function frettedPitch(
     instrument: 'guitar' | 'bass',
