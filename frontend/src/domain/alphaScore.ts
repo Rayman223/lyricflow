@@ -2,6 +2,11 @@ import { midi, model, Settings } from '@coderline/alphatab'
 import { barTicks, drumPitches, tunings, type Arrangement, type ScoreEvent } from './score'
 import { remainingRests } from './scoreEntry'
 
+const guideRestStyle = new model.BeatStyle()
+const guideRestColor = new model.Color(76, 104, 144)
+guideRestStyle.colors.set(model.BeatSubElement.StandardNotationRests, guideRestColor)
+guideRestStyle.colors.set(model.BeatSubElement.GuitarTabRests, guideRestColor)
+
 // alphaTab objects never enter IndexedDB or the wire format.
 export function alphaScore(a: Arrangement, editable = false): model.Score {
     const score = new model.Score()
@@ -62,7 +67,7 @@ export function alphaScore(a: Arrangement, editable = false): model.Score {
                     bar.addVoice(voice)
                     const events = [...(v?.events ?? [])]
                     // Guide rests expose the unused part of a draft in the editor.
-                    // They exist solely in the rendered model until a note is placed.
+                    // They exist solely in the rendered model until the time is filled.
                     const guides =
                         editable || !events.length
                             ? (remainingRests(events, barTicks(a), 384 / a.denominator) ?? [])
@@ -71,8 +76,9 @@ export function alphaScore(a: Arrangement, editable = false): model.Score {
                         ...events,
                         ...guides.map((rhythm) => ({ ...rhythm, notes: [] })),
                     ]
-                    for (const e of displayed) {
+                    for (const [index, e] of displayed.entries()) {
                         const beat = new model.Beat()
+                        if (editable && index >= events.length) beat.style = guideRestStyle
                         beat.duration = e.duration
                         beat.dots = e.dots
                         beat.isEmpty = false

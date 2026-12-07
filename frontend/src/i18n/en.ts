@@ -515,7 +515,7 @@ export const scoreText = {
     placeHint: 'Click or tap the staff. Hold and slide to adjust pitch.',
     selectHint: 'Choose a duration to enter notes.',
     chooseRestDuration: 'Choose a duration to enter rests.',
-    placeRestHint: 'Click or tap an open spot on the staff to place a rest.',
+    placeRestHint: 'Blue rests mark empty beats. Click or tap an open spot to place a rest.',
     restBlocked: 'Choose an open spot that fits this rest.',
     entryBlocked: 'This note does not fit here. Try a different pitch, duration or open position.',
     tempo: 'Arrangement tempo',

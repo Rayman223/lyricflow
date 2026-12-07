@@ -84,6 +84,49 @@ async function notePoint(symbol: Locator) {
     })
 }
 
+test('distinguishes guide rests and validates a second measure of four entered rests', async ({
+    page,
+}) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New song' }).click()
+    await page.getByLabel('Title', { exact: true }).fill('Two complete measures')
+    await page.getByRole('button', { name: 'New arrangement' }).click()
+    const workspace = page.getByRole('dialog', { name: 'Score workspace' })
+    const host = workspace.locator('.alpha-score')
+    const quarterRests = host.locator('svg text').filter({ hasText: '' })
+    const errors = workspace.locator('.score-errors')
+    const place = async (slot: Locator) => {
+        await expect(host).toHaveAttribute('aria-busy', 'false')
+        const { x, y } = await notePoint(slot)
+        await page.touchscreen.tap(x, y)
+        await expect(host).toHaveAttribute('aria-busy', 'false')
+    }
+
+    await workspace.getByRole('button', { name: 'Whole note', exact: true }).tap()
+    await place(quarterRests.first())
+    await expect(errors).toHaveCount(0)
+
+    await workspace.getByRole('button', { name: 'Add measure', exact: true }).tap()
+    await workspace.getByRole('button', { name: 'Rest', exact: true }).tap()
+    await workspace.getByRole('button', { name: 'Quarter note', exact: true }).tap()
+    await expect(quarterRests).toHaveCount(4)
+    for (let i = 0; i < 4; i++) {
+        const slot = quarterRests.nth(i)
+        await expect(errors).toContainText('measure 2, voice 1: fill exactly 4/4.')
+        await expect(slot).toHaveCSS('fill', 'rgb(76, 104, 144)')
+        await place(slot)
+        await expect(slot).toHaveCSS('fill', 'rgb(0, 0, 0)')
+    }
+    await expect(errors).toHaveCount(0)
+
+    await workspace.getByRole('button', { name: 'Undo', exact: true }).tap()
+    await expect(errors).toContainText('measure 2, voice 1: fill exactly 4/4.')
+    await expect(quarterRests.last()).toHaveCSS('fill', 'rgb(76, 104, 144)')
+    await workspace.getByRole('button', { name: 'Redo', exact: true }).tap()
+    await expect(errors).toHaveCount(0)
+    await expect(quarterRests.last()).toHaveCSS('fill', 'rgb(0, 0, 0)')
+})
+
 test('places straight and triplet rests and keeps the selected duration when Rest is turned off', async ({
     page,
 }) => {
