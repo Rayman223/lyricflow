@@ -1358,8 +1358,11 @@ fieldset {
     .score-workspace h1 {
         font-size: 1rem;
     }
+    .score-toolbar .score-entry-actions {
+        gap: 0.25rem;
+    }
     .score-toolbar .score-entry-actions button {
-        padding-inline: 0.55rem;
+        padding-inline: 0.4rem;
         font-size: 0.875rem;
     }
 }
@@ -1573,6 +1576,11 @@ fieldset {
         0 0 3px #fff;
     font-size: 0.75rem;
     font-weight: 700;
+}
+.score-rest-preview-glyph {
+    font-family: 'LyricFlow Music', serif;
+    font-size: 1.5rem;
+    line-height: 1;
 }
 .score-note-preview-head {
     width: 10px;

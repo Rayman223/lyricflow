@@ -56,6 +56,12 @@ const localError = ref(''),
     dots = ref<0 | 1 | 2>(0),
     triplet = ref(false)
 const tool = ref<NoteTool | null>(null)
+const restMode = ref(false)
+const pointerTool = computed(() => (tool.value ? { ...tool.value, rest: restMode.value } : null))
+const entryHint = computed(() => {
+    if (restMode.value) return tool.value ? s.placeRestHint : s.chooseRestDuration
+    return tool.value ? s.placeHint : s.selectHint
+})
 type ScorePanel = 'editing' | 'playback'
 const panel = ref<ScorePanel>()
 const layout = ref<HTMLElement>()
@@ -303,6 +309,11 @@ function togglePanel(next: ScorePanel) {
 }
 function chooseTool(value: NoteTool | null) {
     tool.value = value
+    if (!value) restMode.value = false
+    localError.value = ''
+}
+function toggleRest() {
+    restMode.value = !restMode.value
     localError.value = ''
 }
 function applyPointerEdit(edit: PointerEdit) {
@@ -312,6 +323,11 @@ function applyPointerEdit(edit: PointerEdit) {
     if ('tool' in edit) {
         const entry = noteEntry(events, edit.tick, edit.tool, barTicks(a.value))
         if (!entry) return
+        if (edit.tool.rest && entry.existing) {
+            localError.value = ''
+            selected(t, st, bar, v, entry.index)
+            return
+        }
         if (
             commit((next) => {
                 const target = next.tracks[t]!.staves[st]!.measures[bar]!.voices[v]!
@@ -415,9 +431,17 @@ watch(
                     </div>
                 </div>
                 <div class="score-entry-actions">
-                    <button :aria-pressed="!tool" @click="chooseTool(null)">
-                        {{ s.selectNotes }}
+                    <button
+                        class="score-icon-button"
+                        :aria-pressed="!tool && !restMode"
+                        :aria-label="s.selectNotes"
+                        :title="s.selectNotes"
+                        @click="chooseTool(null)"
+                    >
+                        <span aria-hidden="true">↖</span>
+                        <span class="score-button-label">{{ s.selectNotes }}</span>
                     </button>
+                    <button :aria-pressed="restMode" @click="toggleRest">{{ s.rest }}</button>
                     <button
                         class="score-icon-button"
                         :aria-label="s.undo"
@@ -789,7 +813,7 @@ watch(
             <div class="score-main">
                 <p v-if="localError" class="notice error" role="alert">{{ localError }}</p>
                 <p v-if="!readonly" class="score-entry-hint">
-                    {{ tool ? s.placeHint : s.selectHint }}
+                    {{ entryHint }}
                 </p>
                 <details v-if="errors.length" class="score-errors notice error">
                     <summary>{{ s.errors }} ({{ errors.length }})</summary>
@@ -801,7 +825,7 @@ watch(
                     :arrangement="a"
                     :editable="!readonly"
                     :editing-disabled="busy"
-                    :tool="tool"
+                    :tool="pointerTool"
                     :selection="{ track: ti, staff: si, voice: vi }"
                     :fret="fret"
                     :drum="drum"

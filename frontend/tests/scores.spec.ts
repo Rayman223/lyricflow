@@ -84,6 +84,67 @@ async function notePoint(symbol: Locator) {
     })
 }
 
+test('places straight and triplet rests and keeps the selected duration when Rest is turned off', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New song' }).click()
+    await page.getByLabel('Title', { exact: true }).fill('Rest entry')
+    await page.getByRole('button', { name: 'New arrangement' }).click()
+    const workspace = page.getByRole('dialog', { name: 'Score workspace' })
+    const host = workspace.locator('.alpha-score')
+    const quarterRests = host.locator('svg text').filter({ hasText: '' })
+    const rest = workspace.getByRole('button', { name: 'Rest', exact: true })
+    await expect(rest).toBeVisible()
+    await expect(rest).toHaveAttribute('aria-pressed', 'false')
+    const actionRows = await workspace
+        .locator('.score-entry-actions button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top))
+    expect(new Set(actionRows).size).toBe(1)
+
+    await rest.tap()
+    await expect(rest).toHaveAttribute('aria-pressed', 'true')
+    await expect(workspace.getByText('Choose a duration to enter rests.')).toBeVisible()
+    await workspace.getByRole('button', { name: 'Half note', exact: true }).tap()
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+    const firstBeat = await notePoint(quarterRests.first())
+    await page.touchscreen.tap(firstBeat.x, firstBeat.y)
+    await expect(host.locator('svg text').filter({ hasText: '' })).toHaveCount(1)
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+
+    const triplet = workspace.getByRole('button', { name: 'Eighth note triplet', exact: true })
+    await triplet.tap()
+    await expect(rest).toHaveAttribute('aria-pressed', 'true')
+    const thirdBeat = await notePoint(quarterRests.first())
+    await page.touchscreen.tap(thirdBeat.x, thirdBeat.y)
+    const eighthRests = host.locator('svg text').filter({ hasText: '' })
+    await expect(eighthRests).toHaveCount(3)
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+
+    await rest.tap()
+    await expect(rest).toHaveAttribute('aria-pressed', 'false')
+    await expect(triplet).toHaveAttribute('aria-pressed', 'true')
+    const tripletSlot = await notePoint(eighthRests.nth(1))
+    await page.touchscreen.tap(tripletSlot.x, tripletSlot.y)
+    const noteHead = host.locator('svg text').filter({ hasText: '' })
+    await expect(noteHead).toHaveCount(1)
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+
+    await rest.tap()
+    const note = await notePoint(noteHead.first())
+    await page.touchscreen.tap(note.x, note.y)
+    await expect(workspace.getByText('Choose an open spot that fits this rest.')).toBeVisible()
+
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).tap()
+    const events = workspace.locator('.score-events').getByRole('button')
+    await expect(events).toHaveCount(4)
+    await expect(events.nth(0)).toContainText(/Rest.*1\/2/)
+    await expect(events.nth(1)).toContainText(/Rest.*1\/8.*③/)
+    await expect(events.nth(2)).toContainText(/B4.*1\/8.*③/)
+    await expect(events.nth(3)).toContainText(/Rest.*1\/8.*③/)
+})
+
 test('places a note by touch, adjusts pitch during a drag and saves the direct edits', async ({
     page,
 }) => {

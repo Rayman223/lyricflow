@@ -162,7 +162,7 @@ export type PointerEdit =
           location: ScoreLocation
           tick: number
           tool: NoteTool
-          pitch: NotePitch
+          pitch?: NotePitch
       }
     | { location: ScoreLocation; event: number; note: number; pitch: NotePitch }
 

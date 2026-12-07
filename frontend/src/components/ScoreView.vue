@@ -40,7 +40,14 @@ const emit = defineEmits<{
 const host = ref<HTMLElement>()
 const optionsId = useId()
 const layoutReady = ref(false)
-const preview = ref<{ x: number; y: number; label: string; tab: boolean; valid: boolean }>()
+const preview = ref<{
+    x: number
+    y: number
+    label: string
+    tab: boolean
+    valid: boolean
+    restGlyph?: string
+}>()
 let renderedArrangement: Arrangement | undefined
 type StaffHit = NonNullable<ReturnType<typeof staffAt>>
 interface Gesture {
@@ -90,7 +97,7 @@ function hitTest(event: PointerEvent): Omit<Gesture, 'pointer'> | undefined {
     const location = { track, staff, bar: bar.index, voice }
     const events = voices[voice]!.events
     const original = form.hit ? events[form.hit.beat.index]?.notes[form.hit.index] : undefined
-    if (original) {
+    if (original && !props.tool?.rest) {
         const head = form.bounds.beats
             .find((beat) => beat.beat === form.hit!.beat)
             ?.notes?.find((note) => note.note === form.hit)?.noteHeadBounds
@@ -120,15 +127,27 @@ function hitTest(event: PointerEvent): Omit<Gesture, 'pointer'> | undefined {
     }
 }
 
-function positionNote(target: Omit<Gesture, 'pointer'>, y: number) {
+function previewEntry(target: Omit<Gesture, 'pointer'>, y: number) {
     const { form, location, tool, clickedTick, original } = target
     const track = props.arrangement.tracks[location.track]!
     const staff = track.staves[location.staff]!
     const events = staff.measures[location.bar]!.voices[location.voice]!.events
     const entry = tool && noteEntry(events, clickedTick!, tool, barTicks(props.arrangement))
+    if (tool?.rest) {
+        const { y, h } = form.bounds.realBounds
+        preview.value = {
+            x: target.x,
+            y: y + h / 2,
+            label: s.rest,
+            tab: false,
+            valid: !!entry,
+            restGlyph: String.fromCodePoint(0xe4e3 + Math.log2(tool.duration)),
+        }
+        return entry ? null : undefined
+    }
     const sounding = original
         ? events[form.hit!.beat.index]!.notes.filter((note) => note.id !== original.id)
-        : (entry?.chord?.notes ?? [])
+        : (entry?.existing?.notes ?? [])
     const occupied = sounding.flatMap((note) => (note.string === undefined ? [] : [note.string]))
     const pitch = staffPitch(
         form,
@@ -160,7 +179,7 @@ function pointerDown(event: PointerEvent) {
     event.preventDefault()
     gesture = { ...target, pointer: event.pointerId }
     host.value?.setPointerCapture(event.pointerId)
-    if (!target.original) positionNote(target, target.startY)
+    if (!target.original) previewEntry(target, target.startY)
 }
 
 function pointerMove(event: PointerEvent) {
@@ -168,11 +187,11 @@ function pointerMove(event: PointerEvent) {
     if (gesture) {
         const deltaY = event.clientY - gesture.startClientY
         if (!gesture.original || Math.abs(deltaY) >= 3)
-            positionNote(gesture, gesture.startY + deltaY)
+            previewEntry(gesture, gesture.startY + deltaY)
         else preview.value = undefined
     } else if (event.pointerType === 'mouse') {
         const target = hitTest(event)
-        if (target?.tool) positionNote(target, target.startY)
+        if (target?.tool) previewEntry(target, target.startY)
         else preview.value = undefined
     }
 }
@@ -191,17 +210,17 @@ function pointerUp(event: PointerEvent) {
         emit('select', location.track, location.staff, location.bar, location.voice, hit.beat.index)
         return
     }
-    const pitch = positionNote(target, target.startY + deltaY)
+    const pitch = previewEntry(target, target.startY + deltaY)
     preview.value = undefined
-    if (!pitch) {
-        emit('entryError', s.entryBlocked)
+    if (pitch === undefined) {
+        emit('entryError', tool?.rest ? s.restBlocked : s.entryBlocked)
         return
     }
-    if (original && hit) {
+    if (original && hit && pitch) {
         if (pitch.pitch !== original.pitch || pitch.string !== original.string)
             emit('edit', { location, event: hit.beat.index, note: hit.index, pitch })
     } else if (tool && clickedTick !== undefined) {
-        emit('edit', { location, tool, tick: clickedTick, pitch })
+        emit('edit', { location, tool, tick: clickedTick, pitch: pitch ?? undefined })
     }
 }
 
@@ -585,7 +604,10 @@ onBeforeUnmount(() => {
                     :style="{ left: preview.x + 'px', top: preview.y + 'px' }"
                     aria-hidden="true"
                 >
-                    <span v-if="!preview.tab" class="score-note-preview-head" />
+                    <span v-if="preview.restGlyph" class="score-rest-preview-glyph">{{
+                        preview.restGlyph
+                    }}</span>
+                    <span v-else-if="!preview.tab" class="score-note-preview-head" />
                     {{ preview.label }}
                 </span>
             </div>

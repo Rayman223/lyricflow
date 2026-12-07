@@ -8,7 +8,7 @@ import {
     type ScoreRhythm,
 } from './score'
 
-export type NoteTool = Pick<ScoreRhythm, 'duration' | 'triplet'>
+export type NoteTool = Pick<ScoreRhythm, 'duration' | 'triplet'> & { rest?: boolean }
 export type NotePitch = Pick<ScoreNote, 'pitch' | 'spelling' | 'string' | 'fret'>
 
 const restValues = durations
@@ -98,7 +98,7 @@ export function chordAccepts(notes: readonly ScoreNote[], pitch: NotePitch) {
 interface NoteEntry {
     tick: number
     index: number
-    chord?: ScoreEvent
+    existing?: ScoreEvent
     replace: number
     before: ScoreRhythm[]
     after: ScoreRhythm[]
@@ -110,7 +110,7 @@ export function noteEntry(
     tool: NoteTool,
     measureTicks: number,
 ): NoteEntry | undefined {
-    const rhythm = { ...tool, dots: 0 } as const
+    const rhythm = { duration: tool.duration, triplet: tool.triplet, dots: 0 } as const
     const length = eventTicks(rhythm)
     let end = 0
     const starts = events.map((event) => {
@@ -122,10 +122,20 @@ export function noteEntry(
     const event = events[hit]
     const eventStart = starts[hit] ?? 0
     const inEvent = event && clickTick < eventStart + eventTicks(event)
-    if (inEvent && (event.notes.length > 0 || event.triplet)) {
-        if (event.duration !== tool.duration || event.triplet !== tool.triplet || event.dots !== 0)
-            return
-        return { tick: eventStart, index: hit, chord: event, replace: 0, before: [], after: [] }
+    if (inEvent) {
+        const sameRhythm =
+            event.duration === tool.duration && event.triplet === tool.triplet && event.dots === 0
+        if (event.notes.length > 0 || event.triplet || (tool.rest && sameRhythm)) {
+            if (!sameRhythm || (tool.rest && event.notes.length > 0)) return
+            return {
+                tick: eventStart,
+                index: hit,
+                existing: event,
+                replace: 0,
+                before: [],
+                after: [],
+            }
+        }
     }
 
     const pending = clickTick >= end ? pendingTripletRests(events) : []
@@ -190,11 +200,11 @@ export function writeNoteEntry(
     events: ScoreEvent[],
     entry: NoteEntry,
     tool: NoteTool,
-    note: NotePitch,
+    note?: NotePitch,
 ) {
-    const added = { ...note, id: uid(), tie: false }
-    if (entry.chord) {
-        events[entry.index]!.notes.push(added)
+    const notes = note ? [{ ...note, id: uid(), tie: false }] : []
+    if (entry.existing) {
+        events[entry.index]!.notes.push(...notes)
         return
     }
     const rest = (rhythm: ScoreRhythm) => ({ ...rhythm, id: uid(), notes: [] })
@@ -202,7 +212,7 @@ export function writeNoteEntry(
         entry.index - entry.before.length,
         entry.replace,
         ...entry.before.map(rest),
-        { ...tool, dots: 0, id: uid(), notes: [added] },
+        { duration: tool.duration, triplet: tool.triplet, dots: 0, id: uid(), notes },
         ...entry.after.map(rest),
     )
 }
