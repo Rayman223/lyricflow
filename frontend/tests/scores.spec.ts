@@ -110,6 +110,10 @@ test('keeps an untouched second measure complete with four rests after reopening
     await expect(quarterRests.first()).toHaveCSS('fill', 'rgb(0, 0, 0)')
     await expect(errors).toHaveCount(0)
     await expect(play).toBeEnabled()
+    await workspace.getByRole('button', { name: 'Playback options' }).tap()
+    await expect(
+        workspace.locator('.score-play-options').getByLabel('Through measure', { exact: true }),
+    ).toHaveValue('2')
 
     await workspace.getByRole('button', { name: 'Back to song' }).tap()
     await expect(page.getByText('Draft saved on device', { exact: true })).toBeVisible()
@@ -119,6 +123,14 @@ test('keeps an untouched second measure complete with four rests after reopening
     await expect(quarterRests).toHaveCount(4)
     await expect(errors).toHaveCount(0)
     await expect(play).toBeEnabled()
+    await workspace.getByRole('button', { name: 'Playback options' }).tap()
+    const rangeEnd = workspace
+        .locator('.score-play-options')
+        .getByLabel('Through measure', { exact: true })
+    await rangeEnd.fill('1')
+    await workspace.getByRole('button', { name: 'Add measure', exact: true }).tap()
+    await expect(quarterRests).toHaveCount(8)
+    await expect(rangeEnd).toHaveValue('1')
 })
 
 test('places straight and triplet rests and keeps the selected duration when Rest is turned off', async ({
@@ -249,6 +261,13 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await expect(events.nth(2)).toContainText(/D5.*1\/8.*③/)
     await expect(events.nth(3)).toContainText(/Rest.*1\/8.*③/)
     await expect(events.nth(4)).toContainText(/Rest.*1\/8.*③/)
+
+    await workspace.getByRole('button', { name: 'Select', exact: true }).click()
+    await expect(host).toHaveAttribute('aria-busy', 'false')
+    const automaticRest = await notePoint(rests.last())
+    await page.mouse.click(automaticRest.x, automaticRest.y)
+    await expect(workspace.getByRole('button', { name: 'Delete selected event' })).toBeDisabled()
+    await expect(events.nth(4)).toHaveAttribute('aria-pressed', 'false')
 
     await workspace.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(events).toHaveCount(2)

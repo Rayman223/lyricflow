@@ -1,4 +1,5 @@
 import {
+    canWriteRests,
     eventTicks,
     pendingTripletRests,
     restRhythms,
@@ -88,21 +89,24 @@ export function noteEntry(
     const pendingEnd = end + pending.reduce((total, rest) => total + eventTicks(rest), 0)
     if (clickTick < pendingEnd && pending.length) {
         const duration = pending[0]!.duration
-        if (!tool.triplet || tool.duration !== duration) return
+        if (
+            !tool.triplet ||
+            tool.duration !== duration ||
+            !canWriteRests(measureTicks - pendingEnd)
+        )
+            return
         const slot = Math.floor((clickTick - end) / length)
-        const fit = Math.floor((measureTicks - end) / length)
-        if (slot >= fit) return
         return {
             tick: end + slot * length,
             index: events.length + slot,
             replace: 0,
             before: pending.slice(0, slot),
-            after: pending.slice(slot + 1, fit),
+            after: pending.slice(slot + 1),
         }
     }
 
     // Subdivide silent beats at the selected resolution. Start a triplet
-    // on a group boundary, then fill its available slots with triplet rests.
+    // on a group boundary, with rests for the remaining slots.
     const anchor = inEvent ? eventStart : pendingEnd
     const subdivision = tool.triplet ? length * 3 : length
     const tick = anchor + Math.floor((clickTick - anchor) / subdivision) * subdivision
@@ -118,10 +122,9 @@ export function noteEntry(
             previousTriplets++
         }
     }
-    const freeSlots = Math.floor((measureTicks - tick) / length)
-    if (freeSlots < 1) return
-    const groupRests = tool.triplet ? Math.min(freeSlots - 1, 2 - (previousTriplets % 3)) : 0
+    const groupRests = tool.triplet ? 2 - (previousTriplets % 3) : 0
     const stop = tick + length * (groupRests + 1)
+    if (stop > measureTicks || (stop > end && !canWriteRests(measureTicks - stop))) return
 
     const first = inEvent ? hit : events.length
     let last = first

@@ -422,7 +422,9 @@ onMounted(() => {
 })
 watch(
     () => props.arrangement,
-    () => {
+    (next, previous) => {
+        if (rangeStart.value === 1 && rangeEnd.value === previous.bars.length)
+            rangeEnd.value = next.bars.length
         clearGesture()
         api?.stop()
         ready.value = false

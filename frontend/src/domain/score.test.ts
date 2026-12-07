@@ -350,6 +350,18 @@ it('fills a triplet slot without changing the other notes or rests in its group'
     expect(events.every((event) => event.triplet)).toBe(true)
 })
 
+it('rejects direct entries that cannot leave a complete measure', () => {
+    const wholeTriplet = { duration: 1, triplet: true } as const
+    expect(noteEntry([], 0, wholeTriplet, 384)).toBeUndefined()
+    const openTriplet: ScoreEvent = { ...wholeTriplet, id: uid(), dots: 0, notes: [] }
+    expect(noteEntry([openTriplet], 256, wholeTriplet, 384)).toBeUndefined()
+
+    const dottedRest: ScoreEvent = { id: uid(), duration: 64, dots: 2, triplet: false, notes: [] }
+    const shortNote = { duration: 32, triplet: false } as const
+    expect(noteEntry([dottedRest], 370.5, shortNote, 384)).toBeUndefined()
+    expect(noteEntry([dottedRest], 346.5, shortNote, 384)).toBeDefined()
+})
+
 it('fills fractional remainders and preserves the exact slots of an open triplet group', () => {
     const source = ensemble().tracks[0]!.staves[0]!.measures[0]!.voices[0]!.events[0]!
     const dotted: ScoreEvent = { ...source, duration: 64, dots: 2, triplet: false }

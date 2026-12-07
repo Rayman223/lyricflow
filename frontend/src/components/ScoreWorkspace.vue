@@ -131,7 +131,9 @@ function selected(t: number, st: number, bar: number, v: number, e: number) {
     bi.value = bar
     const voices = a.value.tracks[t]!.staves[st]!.measures[bar]!.voices
     vi.value = Math.min(v, voices.length - 1)
-    ei.value = v === vi.value ? Math.min(e, Math.max(0, voices[vi.value]!.events.length - 1)) : 0
+    const eventCount = voices[vi.value]!.events.length
+    // An implicit rest selects its measure and voice without selecting a stored event.
+    ei.value = v === vi.value ? Math.min(e, eventCount) : eventCount
 }
 const editVoice = (next: Arrangement) =>
     next.tracks[ti.value]!.staves[si.value]!.measures[bi.value]!.voices[vi.value]!
