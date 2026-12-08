@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 
-const props = defineProps<{ label: string; returnFocus?: HTMLElement }>()
+const props = defineProps<{ label: string; returnFocus?: HTMLElement; fullscreen?: boolean }>()
 const emit = defineEmits<{ dismiss: [] }>()
 const dialog = ref<HTMLDialogElement>()
 
@@ -56,12 +56,14 @@ function cycleFocus(event: KeyboardEvent) {
     <dialog
         ref="dialog"
         class="modal-shade"
+        :class="{ 'modal-fullscreen': fullscreen }"
         :aria-label="label"
         @cancel.prevent="emit('dismiss')"
         @click.self="emit('dismiss')"
         @keydown.esc.stop
         @keydown.tab="cycleFocus"
     >
-        <div class="modal"><slot /></div>
+        <slot v-if="fullscreen" />
+        <div v-else class="modal"><slot /></div>
     </dialog>
 </template>

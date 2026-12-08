@@ -24,6 +24,7 @@ import { t } from './i18n/en'
 import { synchronize } from './accounts/sync'
 import { synchronizeSharing } from './community/sharing'
 import type { SyncEntry } from './storage/sync-types'
+import ScoresPanel from './components/ScoresPanel.vue'
 import SongEditor from './components/SongEditor.vue'
 import ModalDialog from './components/ModalDialog.vue'
 import SharingStatus from './components/SharingStatus.vue'
@@ -59,6 +60,7 @@ const screen = ref<
     | 'moderation'
     | 'shared'
     | 'support'
+    | 'scores'
 >(
     location.pathname.replace(/\/+$/, '') === '/support'
         ? 'support'
@@ -449,7 +451,7 @@ function trackLocalWrite(task: Promise<void>) {
     return task
 }
 let controller = navigator.serviceWorker?.controller
-const { offlineReady, needRefresh, updateServiceWorker } = useRegisterSW({
+const { offlineReady, needRefresh } = useRegisterSW({
     onNeedReload: updateControlled,
     onNeedRefresh() {
         updateDismissed.value = false
@@ -508,6 +510,36 @@ function reloadUpdatedApp() {
     })()
     return reloadTask
 }
+function activateWaitingUpdate(worker: ServiceWorker) {
+    return new Promise<void>((resolve, reject) => {
+        function finish(error?: unknown) {
+            clearTimeout(retry)
+            clearTimeout(deadline)
+            worker.removeEventListener('statechange', onStateChange)
+            if (error) reject(error)
+            else resolve()
+        }
+        function onStateChange() {
+            if (worker.state === 'activated') finish()
+            else if (worker.state === 'redundant') finish(new Error('Update was replaced'))
+        }
+        function requestActivation() {
+            if (worker.state !== 'installed') return
+            try {
+                worker.postMessage({ type: 'SKIP_WAITING' })
+            } catch (error) {
+                finish(error)
+            }
+        }
+        // A message to a waiting worker can go unanswered. Retry once, then
+        // let the user try again if the browser still has not activated it.
+        const retry = setTimeout(requestActivation, 500)
+        const deadline = setTimeout(() => finish(new Error('Update did not activate')), 10000)
+        worker.addEventListener('statechange', onStateChange)
+        onStateChange()
+        requestActivation()
+    })
+}
 async function applyUpdate() {
     if (updateBusy.value || !canUpdate.value) return
     if (updateActivated.value) {
@@ -517,10 +549,17 @@ async function applyUpdate() {
     updateBusy.value = true
     updateError.value = ''
     try {
-        await updateServiceWorker(false)
+        const registration = await navigator.serviceWorker.getRegistration()
+        if (updateActivated.value) return
+        const update = registration?.waiting
+        if (!update) throw new Error('No update is waiting')
+        await activateWaitingUpdate(update)
+        updateControlled()
     } catch {
-        updateBusy.value = false
-        updateError.value = t('updateError')
+        if (!updateActivated.value) {
+            updateBusy.value = false
+            updateError.value = t('updateError')
+        }
     }
 }
 watch([screen, ready, profileSwitching], () => {
@@ -955,8 +994,18 @@ const back = localAction(async () => {
         saving.value = false
     }
 })
+function openScores(song: Song) {
+    if (profileSwitching.value) return
+    reading.value = structuredClone(toRaw(song))
+    screen.value = 'scores'
+}
 function openReader(song: Song) {
     if (profileSwitching.value) return
+    if (!song.lyrics.trim() && song.arrangements?.length) {
+        reading.value = structuredClone(toRaw(song))
+        screen.value = 'scores'
+        return
+    }
     const parsed = parseLyrics(song.lyrics)
     if (
         !validSettings(song.settings) ||
@@ -1343,6 +1392,9 @@ onBeforeUnmount(() => {
                                 >{{ song.settings.bpm }} <small>BPM</small></span
                             >
                         </button>
+                        <button v-if="song.arrangements?.length" @click="openScores(song)">
+                            {{ t('scores') }}
+                        </button>
                         <div v-if="song.source" class="source-status">
                             <button class="quiet" @click="openCommunity(song.source.publicationId)">
                                 {{ t('sourceVersion', { revision: song.source.revision }) }}
@@ -1465,6 +1517,11 @@ onBeforeUnmount(() => {
                 @read="read"
                 @back="back"
             />
+            <main v-else-if="screen === 'scores' && reading" class="screen">
+                <h1>{{ reading.title }}</h1>
+                <button @click="screen = 'library'">{{ t('back') }}</button
+                ><ScoresPanel :arrangements="reading.arrangements" />
+            </main>
             <Prompter
                 v-else-if="screen === 'reader' && reading"
                 :song="reading"
@@ -1474,6 +1531,13 @@ onBeforeUnmount(() => {
                 @theme="setTheme"
             >
                 <template #share="{ disabled }">
+                    <button
+                        v-if="reading.arrangements?.length"
+                        :disabled="disabled"
+                        @click="screen = 'scores'"
+                    >
+                        {{ t('scores') }}
+                    </button>
                     <ShareLink
                         :key="`${activeProfile}:${accountSession?.user?.id}`"
                         :song="reading"

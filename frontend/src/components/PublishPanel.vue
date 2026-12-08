@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import ScoresPanel from './ScoresPanel.vue'
+import { publishableScores } from '../domain/score'
 import MusicLinks from './MusicLinks.vue'
 import { onMounted, ref, toRaw } from 'vue'
 import type { Song } from '../domain/song'
 import { accountGet, accountRequest, type Account } from '../accounts/client'
 import { sharedContent, type OwnedPublication, type CatalogSong } from '../community/model'
 import { parseLyrics } from '../domain/parser'
-import { t } from '../i18n/en'
+import { scoreText, t } from '../i18n/en'
 import ShareLink from './ShareLink.vue'
 
 const props = defineProps<{ song: Song; account: Account }>()
@@ -44,7 +46,15 @@ onMounted(async () => {
 async function submit() {
     if (busy.value || !accepted.value) return
     const parsed = parseLyrics(content.value.lyrics)
-    if (parsed.errors.length || !parsed.items.some((item) => item.kind === 'lyric')) {
+    if (!publishableScores(content.value.arrangements)) {
+        error.value = scoreText.incomplete
+        return
+    }
+    if (
+        content.value.lyrics.trim()
+            ? parsed.errors.length || !parsed.items.some((item) => item.kind === 'lyric')
+            : !content.value.arrangements?.length
+    ) {
         error.value = t('invalidCodes')
         return
     }
@@ -144,6 +154,7 @@ async function withdraw() {
                 }}<span v-if="existing"> · V.{{ existing.revision }}</span>
             </p>
             <MusicLinks :links="content.musicLinks" />
+            <ScoresPanel :arrangements="content.arrangements" />
             <pre class="lyrics-preview">{{ content.lyrics }}</pre>
             <p>
                 {{ content.music.bpm }} BPM · {{ content.music.beatsPerBar }} {{ t('beats') }} ·
