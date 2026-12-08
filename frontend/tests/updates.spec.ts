@@ -330,6 +330,17 @@ test('app update preserves an account form until returning to the library', asyn
     const expected = await waitingUpdate(page)
     await expect(form.locator('.pwa-message')).toContainText('Return to your library')
     await expect(form.getByRole('button', { name: 'Update now', exact: true })).toHaveCount(0)
+    // A lost activation message must leave neither tab stuck or reloading prematurely.
+    await page.evaluate(() => {
+        const post = ServiceWorker.prototype.postMessage
+        ServiceWorker.prototype.postMessage = function (...args) {
+            if (args[0]?.type === 'SKIP_WAITING') {
+                ServiceWorker.prototype.postMessage = post
+                return
+            }
+            return Reflect.apply(post, this, args)
+        }
+    })
     await page.getByRole('button', { name: 'Update now', exact: true }).click()
     await expect.poll(() => version(page)).toBe(expected)
     await expect(form.getByLabel('Email address', { exact: true })).toHaveValue(

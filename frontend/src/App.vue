@@ -451,7 +451,7 @@ function trackLocalWrite(task: Promise<void>) {
     return task
 }
 let controller = navigator.serviceWorker?.controller
-const { offlineReady, needRefresh, updateServiceWorker } = useRegisterSW({
+const { offlineReady, needRefresh } = useRegisterSW({
     onNeedReload: updateControlled,
     onNeedRefresh() {
         updateDismissed.value = false
@@ -510,6 +510,36 @@ function reloadUpdatedApp() {
     })()
     return reloadTask
 }
+function activateWaitingUpdate(worker: ServiceWorker) {
+    return new Promise<void>((resolve, reject) => {
+        function finish(error?: unknown) {
+            clearTimeout(retry)
+            clearTimeout(deadline)
+            worker.removeEventListener('statechange', onStateChange)
+            if (error) reject(error)
+            else resolve()
+        }
+        function onStateChange() {
+            if (worker.state === 'activated') finish()
+            else if (worker.state === 'redundant') finish(new Error('Update was replaced'))
+        }
+        function requestActivation() {
+            if (worker.state !== 'installed') return
+            try {
+                worker.postMessage({ type: 'SKIP_WAITING' })
+            } catch (error) {
+                finish(error)
+            }
+        }
+        // A message to a waiting worker can go unanswered. Retry once, then
+        // let the user try again if the browser still has not activated it.
+        const retry = setTimeout(requestActivation, 500)
+        const deadline = setTimeout(() => finish(new Error('Update did not activate')), 10000)
+        worker.addEventListener('statechange', onStateChange)
+        onStateChange()
+        requestActivation()
+    })
+}
 async function applyUpdate() {
     if (updateBusy.value || !canUpdate.value) return
     if (updateActivated.value) {
@@ -519,10 +549,17 @@ async function applyUpdate() {
     updateBusy.value = true
     updateError.value = ''
     try {
-        await updateServiceWorker(false)
+        const registration = await navigator.serviceWorker.getRegistration()
+        if (updateActivated.value) return
+        const update = registration?.waiting
+        if (!update) throw new Error('No update is waiting')
+        await activateWaitingUpdate(update)
+        updateControlled()
     } catch {
-        updateBusy.value = false
-        updateError.value = t('updateError')
+        if (!updateActivated.value) {
+            updateBusy.value = false
+            updateError.value = t('updateError')
+        }
     }
 }
 watch([screen, ready, profileSwitching], () => {
