@@ -6,10 +6,26 @@
         <meta name="theme-color" content="#101a20" />
         <meta
             name="description"
-            content="Your lyrics, at your tempo. A music prompter for your phone."
+            content="LyricFlow is an offline lyrics teleprompter for musicians. Scroll lyrics at your song's BPM, rehearse on your phone or tablet, and try it without an account."
+        />
+        <link rel="canonical" href="https://lyricflow.duckdns.org/" />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="LyricFlow" />
+        <meta property="og:title" content="LyricFlow — Offline lyrics teleprompter for musicians" />
+        <meta
+            property="og:description"
+            content="Scroll lyrics at your tempo, on your phone or tablet. Try without an account and read saved songs offline."
+        />
+        <meta property="og:url" content="https://lyricflow.duckdns.org/" />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:title" content="LyricFlow — Offline lyrics teleprompter for musicians" />
+        <meta
+            name="twitter:description"
+            content="Scroll lyrics at your tempo and read saved songs offline. Try without an account."
         />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-        <title>LyricFlow</title>
+        <link rel="stylesheet" href="/src/public-home.css" />
+        <title>LyricFlow — Offline lyrics teleprompter for musicians</title>
         <script>
             try {
                 document.documentElement.dataset.theme =
@@ -21,7 +37,105 @@
         </script>
     </head>
     <body>
-        <div id="app"></div>
+        <section id="public-home" class="public-home" aria-labelledby="public-home-title">
+            <div class="public-home-hero">
+                <div>
+                    <p class="public-home-kicker">LyricFlow · Your lyrics, at your tempo</p>
+                    <h1 id="public-home-title">Offline lyrics teleprompter for musicians</h1>
+                    <p class="public-home-lead">
+                        Keep your lyrics in view while you sing or play. Scroll at the tempo of
+                        your song, or choose a steady scrolling speed. Use LyricFlow on your phone,
+                        tablet or computer, at rehearsal or on stage.
+                    </p>
+                    <div class="public-home-actions">
+                        <a class="public-home-primary" href="#app">Try without an account</a>
+                        <a href="#offline">How to use it offline</a>
+                    </div>
+                    <p class="public-home-note">
+                        No ads. Guest mode includes up to three songs on this device. The
+                        interface is in English.
+                    </p>
+                </div>
+                <div class="public-home-preview" aria-label="Illustration of the lyrics prompter">
+                    <div class="public-home-preview-top">
+                        <strong>A little more light</strong>
+                        <span>120 BPM · 4/4</span>
+                    </div>
+                    <p>Verse</p>
+                    <p class="public-home-current">A little more light on the road ahead</p>
+                    <p>A little more room for the words unsaid</p>
+                    <p>We have all the time we need tonight</p>
+                    <p class="public-home-note">Illustration using LyricFlow's original sample</p>
+                </div>
+            </div>
+
+            <div class="public-home-features">
+                <article>
+                    <h2>Scroll in time with your music</h2>
+                    <p>
+                        Set your BPM, beats per bar and bars per line. Choose line-by-line or
+                        continuous movement, add timed pauses and use tap tempo to measure the beat.
+                    </p>
+                </article>
+                <article>
+                    <h2>Read lyrics on a phone or tablet</h2>
+                    <p>
+                        Adjust text size, switch between light and dark themes, and start, pause
+                        or resume at any line. LyricFlow requests a screen wake lock when supported.
+                    </p>
+                </article>
+                <article>
+                    <h2>Keep your songs available offline</h2>
+                    <p>
+                        Songs and drafts are stored on your device. Optional accounts, when
+                        enabled, provide private synchronization and access to the community.
+                    </p>
+                </article>
+            </div>
+
+            <div class="public-home-details">
+                <article id="tempo-demo">
+                    <h2>Try a song at 120 BPM</h2>
+                    <p>
+                        With four beats per bar and one bar per line, each line lasts two seconds
+                        at 120 BPM. Open the original sample, then choose Open prompter and Start.
+                        Change the BPM to see how musical scrolling follows your timing.
+                    </p>
+                    <a href="#try-sample">Find the sample in your library</a>
+                </article>
+                <article id="offline">
+                    <h2>Install LyricFlow and use it offline</h2>
+                    <ol>
+                        <li>Open LyricFlow online and wait until it is ready offline.</li>
+                        <li>
+                            On Android, look for Install app or Add to Home screen in your browser
+                            menu. On iPhone or iPad, use Safari's Share menu and Add to Home Screen
+                            when available.
+                        </li>
+                        <li>
+                            Open a saved song and test playback without a connection before your
+                            performance.
+                        </li>
+                    </ol>
+                    <p>
+                        Saved songs can be edited and read offline. Online services and public
+                        song links need a connection. Clearing site data removes local songs;
+                        guest songs have no online backup.
+                    </p>
+                </article>
+            </div>
+            <p class="public-home-links">
+                <a href="#app">Open LyricFlow</a>
+                <a href="https://github.com/Rayman223/lyricflow/blob/main/docs/USER_GUIDE.md">
+                    Read the user guide
+                </a>
+                <a href="https://github.com/Rayman223/lyricflow">View the source</a>
+            </p>
+            <noscript>
+                <p>Enable JavaScript to open the editor, try the sample and use the prompter.</p>
+            </noscript>
+        </section>
+        <div id="app" tabindex="-1"></div>
         <script type="module" src="/src/main.ts"></script>
     </body>
 </html>
