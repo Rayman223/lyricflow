@@ -174,6 +174,7 @@ test('places straight and triplet rests and keeps the selected duration when Res
     await rest.tap()
     await expect(rest).toHaveAttribute('aria-pressed', 'false')
     await expect(triplet).toHaveAttribute('aria-pressed', 'true')
+    await expect(workspace.locator('.score-save-status')).toHaveText('Draft saved on device')
     const tripletSlot = await notePoint(eighthRests.nth(1))
     await page.touchscreen.tap(tripletSlot.x, tripletSlot.y)
     const noteHead = host.locator('svg text').filter({ hasText: '' })
@@ -207,6 +208,7 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await expect(workspace).toHaveJSProperty('open', true)
     const host = workspace.locator('.alpha-score')
     const rests = host.locator('svg text').filter({ hasText: '' })
+    const draftStatus = workspace.locator('.score-save-status')
     for (const name of ['Straight notes', 'Triplet notes']) {
         const icons = workspace.getByRole('group', { name }).getByRole('button')
         await expect(icons).toHaveCount(6)
@@ -234,6 +236,7 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     const quarter = workspace.getByRole('button', { name: 'Quarter note', exact: true })
     await quarter.tap()
     await expect(quarter).toHaveAttribute('aria-pressed', 'true')
+    await expect(draftStatus).toHaveText('Draft saved on device')
     const secondBeat = await notePoint(rests.nth(1))
     await page.touchscreen.tap(secondBeat.x, secondBeat.y)
     await expect(host.locator('svg text').filter({ hasText: '' })).toHaveCount(1)
@@ -241,8 +244,10 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
 
     const triplet = workspace.getByRole('button', { name: 'Eighth note triplet', exact: true })
     await triplet.click()
-    const thirdBeat = await notePoint(rests.nth(1))
+    // At narrow widths the saved status can wrap and move the staff.
+    await expect(draftStatus).toHaveText('Draft saved on device')
     const touch = await page.context().newCDPSession(page)
+    const thirdBeat = await notePoint(rests.nth(1))
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thirdBeat] })
     await expect(workspace.locator('.score-note-preview')).toContainText('B4')
     await touch.send('Input.dispatchTouchEvent', {
@@ -277,6 +282,7 @@ test('places a note by touch, adjusts pitch during a drag and saves the direct e
     await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
     await workspace.getByRole('button', { name: 'Select', exact: true }).click()
     await page.setViewportSize({ width: 320, height: 540 })
+    await expect(draftStatus).toHaveText('Draft saved on device')
     await expect(host).toHaveAttribute('aria-busy', 'false')
     const note = await notePoint(host.locator('svg text').filter({ hasText: '' }).first())
     await page.mouse.move(note.x, note.y)
