@@ -62,7 +62,7 @@ const screen = ref<
     | 'support'
     | 'scores'
 >(
-    location.pathname.replace(/\/+$/, '') === '/support'
+    /^\/support(?:\/+|\.html)?$/.test(location.pathname)
         ? 'support'
         : sharedId.value !== undefined
           ? 'shared'

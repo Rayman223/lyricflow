@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="theme-color" content="#101a20" />
+        <title>Support LyricFlow</title>
+        <meta
+            name="description"
+            content="Help keep LyricFlow available to musicians. See the annual funding goal and make an optional one-off donation."
+        />
+        <link rel="canonical" href="https://lyricflow.duckdns.org/support" />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="LyricFlow" />
+        <meta property="og:title" content="Support LyricFlow" />
+        <meta
+            property="og:description"
+            content="Help keep LyricFlow available to musicians. See the annual funding goal and make an optional one-off donation."
+        />
+        <meta property="og:url" content="https://lyricflow.duckdns.org/support" />
+        <meta property="og:image" content="https://lyricflow.duckdns.org/icon-512.png" />
+        <meta property="og:image:alt" content="LyricFlow logo" />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:title" content="Support LyricFlow" />
+        <meta
+            name="twitter:description"
+            content="Help keep LyricFlow available to musicians. See the annual funding goal and make an optional one-off donation."
+        />
+        <meta name="twitter:image" content="https://lyricflow.duckdns.org/icon-512.png" />
+        <meta name="twitter:image:alt" content="LyricFlow logo" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        <script>
+            try {
+                document.documentElement.dataset.theme =
+                    localStorage.getItem('lyricflow.theme') ||
+                    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+            } catch {
+                document.documentElement.dataset.theme = 'light'
+            }
+        </script>
+    </head>
+    <body>
+        <div id="app"></div>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>

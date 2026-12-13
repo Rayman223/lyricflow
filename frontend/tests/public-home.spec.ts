@@ -54,7 +54,7 @@ test('focuses the sample when its link is followed before the library loads', as
     const scriptReady = new Promise<void>((resolve) => {
         releaseScript = resolve
     })
-    await page.route('**/assets/index-*.js', async (route) => {
+    await page.route('**/assets/*.js', async (route) => {
         await scriptReady
         await route.continue()
     })

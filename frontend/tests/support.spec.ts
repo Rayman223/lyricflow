@@ -1,5 +1,52 @@
 import { expect, test, type Page } from '@playwright/test'
 
+test.describe('support metadata', () => {
+    test.use({ javaScriptEnabled: false })
+
+    test('describes the support page in its initial HTML', async ({ page }) => {
+        await page.goto('/support?donation=returned')
+        await expect(page).toHaveTitle('Support LyricFlow')
+        await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+            'href',
+            'https://lyricflow.duckdns.org/support',
+        )
+        await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
+            'content',
+            'https://lyricflow.duckdns.org/support',
+        )
+        await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+            'content',
+            'Support LyricFlow',
+        )
+        await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute(
+            'content',
+            'Support LyricFlow',
+        )
+        await expect(page.locator('#public-home')).toHaveCount(0)
+    })
+})
+
+test('opens the support document with an active service worker, including offline', async ({
+    page,
+    context,
+}) => {
+    await page.goto('/')
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready
+    })
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+
+    await page.goto('/support')
+    await expect(page).toHaveTitle('Support LyricFlow')
+    await expect(page.getByRole('heading', { name: 'Keep the music flowing.' })).toBeVisible()
+
+    await context.setOffline(true)
+    await page.goto('/support/?donation=returned')
+    await expect(page).toHaveTitle('Support LyricFlow')
+    await expect(page.getByRole('heading', { name: 'Keep the music flowing.' })).toBeVisible()
+})
+
 const support = () => ({
     year: 2026,
     goalCents: 26000,
