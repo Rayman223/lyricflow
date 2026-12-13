@@ -83,7 +83,12 @@ export default defineConfig({
                 maximumFileSizeToCacheInBytes: 32 * 1024 * 1024,
                 globIgnores: ['prototype/**', 'font/Bravura.svg'],
                 navigateFallback: '/index.html',
-                navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/auth(?:\/|$)/, /^\/up$/],
+                navigateFallbackDenylist: [
+                    /^\/api(?:\/|$)/,
+                    /^\/auth(?:\/|$)/,
+                    /^\/up$/,
+                    /^\/(?:robots\.txt|sitemap\.xml)(?:\?|$)/,
+                ],
                 // Activation is explicit; each tab saves or defers its own reload.
                 skipWaiting: false,
                 clientsClaim: false,

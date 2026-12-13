@@ -1160,6 +1160,14 @@ watch(
     },
     { immediate: true, flush: 'sync' },
 )
+watch(
+    ready,
+    (isReady) => {
+        if (isReady && showPublicHome.value && location.hash === '#try-sample')
+            document.getElementById('try-sample')?.focus()
+    },
+    { flush: 'post' },
+)
 
 onMounted(() => {
     if (sharedId.value === undefined) void init()

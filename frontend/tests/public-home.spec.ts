@@ -49,6 +49,28 @@ test('an installed app starts directly in its existing library', async ({ page }
     await expect(page.locator('#public-home')).toBeHidden()
 })
 
+test('focuses the sample when its link is followed before the library loads', async ({ page }) => {
+    let releaseScript!: () => void
+    const scriptReady = new Promise<void>((resolve) => {
+        releaseScript = resolve
+    })
+    await page.route('**/assets/index-*.js', async (route) => {
+        await scriptReady
+        await route.continue()
+    })
+    await page.goto('/', { waitUntil: 'commit' })
+    const sample = page.getByRole('button', { name: 'Try a sample' })
+    try {
+        await page.getByRole('link', { name: 'Find the sample in your library' }).click()
+        await expect(page).toHaveURL(/#try-sample$/)
+        await expect(sample).toHaveCount(0)
+    } finally {
+        releaseScript()
+    }
+    await expect(sample).toBeFocused()
+    await expect(sample).toBeInViewport()
+})
+
 test('robots and sitemap advertise only the official public home', async ({ request }) => {
     const robots = await request.get('/robots.txt')
     expect(robots.ok()).toBeTruthy()
@@ -56,4 +78,20 @@ test('robots and sitemap advertise only the official public home', async ({ requ
     const sitemap = await request.get('/sitemap.xml')
     expect(sitemap.ok()).toBeTruthy()
     expect(await sitemap.text()).toContain('<loc>https://lyricflow.duckdns.org/</loc>')
+})
+
+test('the service worker leaves sitemap and robots navigations to the server', async ({ page }) => {
+    await page.goto('/')
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready
+    })
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+
+    const sitemap = await page.goto('/sitemap.xml')
+    expect(sitemap?.headers()['content-type']).toContain('xml')
+    expect(await sitemap?.text()).toContain('<loc>https://lyricflow.duckdns.org/</loc>')
+    const robots = await page.goto('/robots.txt')
+    expect(robots?.headers()['content-type']).toContain('text/plain')
+    expect(await robots?.text()).toContain('Sitemap: https://lyricflow.duckdns.org/sitemap.xml')
 })
