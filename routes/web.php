@@ -12,14 +12,15 @@ use App\Http\Middleware\PrivateResponse;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', $shell = function () {
-    $path = public_path('index.html');
+$shell = function (string $file) {
+    $path = public_path($file);
 
     abort_unless(is_file($path), 503, 'Build the LyricFlow interface before starting the app.');
 
     return response()->file($path, ['Cache-Control' => 'no-cache']);
-});
-Route::get('/support', $shell);
+};
+Route::get('/', fn () => $shell('index.html'));
+Route::get('/support', fn () => $shell('support.html'));
 
 Route::middleware(PrivateResponse::class)->group(function (): void {
     Route::get('/api/support', [SupportController::class, 'index'])->middleware([ActiveAccount::class, 'throttle:60,1']);

@@ -4,6 +4,7 @@ import { alphaTab } from '@coderline/alphatab-vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 import { rmSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 // Scoped source correction for pinned alphaTab 1.8.4. Its AudioWorklet output
 // starts asynchronously after creating a BufferSource. Closing/pausing before
@@ -83,7 +84,23 @@ export default defineConfig({
                 maximumFileSizeToCacheInBytes: 32 * 1024 * 1024,
                 globIgnores: ['prototype/**', 'font/Bravura.svg'],
                 navigateFallback: '/index.html',
-                navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/auth(?:\/|$)/, /^\/up$/],
+                navigateFallbackDenylist: [
+                    /^\/api(?:\/|$)/,
+                    /^\/auth(?:\/|$)/,
+                    /^\/up$/,
+                    /^\/(?:robots\.txt|sitemap\.xml)(?:\?|$)/,
+                    /^\/support\/*(?:\?|$)/,
+                ],
+                runtimeCaching: [
+                    {
+                        urlPattern: ({ sameOrigin, request, url }) =>
+                            sameOrigin &&
+                            request.mode === 'navigate' &&
+                            /^\/support\/*$/.test(url.pathname),
+                        handler: 'NetworkOnly',
+                        options: { precacheFallback: { fallbackURL: '/support.html' } },
+                    },
+                ],
                 // Activation is explicit; each tab saves or defers its own reload.
                 skipWaiting: false,
                 clientsClaim: false,
@@ -92,6 +109,15 @@ export default defineConfig({
         }),
     ],
     optimizeDeps: { exclude: ['@coderline/alphatab'] },
-    build: { outDir: '../public', emptyOutDir: false },
+    build: {
+        outDir: '../public',
+        emptyOutDir: false,
+        rolldownOptions: {
+            input: [
+                fileURLToPath(new URL('./index.html', import.meta.url)),
+                fileURLToPath(new URL('./support.html', import.meta.url)),
+            ],
+        },
+    },
     test: { include: ['src/**/*.test.ts'] },
 })

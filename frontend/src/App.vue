@@ -62,7 +62,7 @@ const screen = ref<
     | 'support'
     | 'scores'
 >(
-    location.pathname.replace(/\/+$/, '') === '/support'
+    /^\/support(?:\/+|\.html)?$/.test(location.pathname)
         ? 'support'
         : sharedId.value !== undefined
           ? 'shared'
@@ -1138,6 +1138,37 @@ function closeShared(clearHash = true) {
     screen.value = 'library'
     if (!ready.value) void init()
 }
+// Keep the initial, indexable introduction visible for an empty guest library
+// in a regular browser. Installed apps and other screens retain their normal layout.
+const installedApp =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+const showPublicHome = computed(
+    () =>
+        !installedApp &&
+        location.pathname === '/' &&
+        screen.value === 'library' &&
+        activeProfile.value === 'guest' &&
+        !songs.value.length &&
+        !drafts.value.length,
+)
+watch(
+    showPublicHome,
+    (visible) => {
+        const home = document.getElementById('public-home')
+        if (home) home.hidden = !visible
+    },
+    { immediate: true, flush: 'sync' },
+)
+watch(
+    ready,
+    (isReady) => {
+        if (isReady && showPublicHome.value && location.hash === '#try-sample')
+            document.getElementById('try-sample')?.focus()
+    },
+    { flush: 'post' },
+)
+
 onMounted(() => {
     if (sharedId.value === undefined) void init()
     window.addEventListener('hashchange', hashChanged)
@@ -1348,7 +1379,9 @@ onBeforeUnmount(() => {
                 <div class="screen-heading">
                     <div>
                         <p class="eyebrow">{{ t('tagline') }}</p>
-                        <h1>{{ t('library') }}</h1>
+                        <component :is="showPublicHome ? 'h2' : 'h1'" class="library-title">
+                            {{ t('library') }}
+                        </component>
                         <p class="muted">{{ t('intro') }}</p>
                     </div>
                     <button ref="newSongButton" class="primary" @click="begin()">
@@ -1376,7 +1409,9 @@ onBeforeUnmount(() => {
                     <span class="empty-mark" aria-hidden="true">≋</span>
                     <h2>{{ t('noSongs') }}</h2>
                     <p>{{ t('noSongsHint') }}</p>
-                    <button @click="begin(demoSong())">{{ t('tryDemo') }}</button>
+                    <button id="try-sample" @click="begin(demoSong())">
+                        {{ t('tryDemo') }}
+                    </button>
                 </div>
                 <ul v-else class="song-list">
                     <li v-for="song in filteredSongs" :key="song.id" class="song-card">

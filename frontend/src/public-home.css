@@ -1,0 +1,121 @@
+@import url('./tokens.css');
+
+.public-home[hidden] {
+    display: none;
+}
+@media (display-mode: standalone) {
+    .public-home {
+        display: none;
+    }
+}
+.public-home {
+    box-sizing: border-box;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: clamp(1.25rem, 5vw, 3rem);
+    color: var(--text);
+    background: var(--bg);
+    font-family: system-ui, sans-serif;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.public-home * {
+    box-sizing: border-box;
+}
+.public-home h1 {
+    max-width: 20ch;
+    margin: 0.5rem 0 1rem;
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    line-height: 1.1;
+    letter-spacing: -0.045em;
+}
+.public-home h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.15rem;
+    line-height: 1.35;
+}
+.public-home p {
+    margin: 0 0 0.75rem;
+}
+.public-home a {
+    color: var(--accent-ink);
+    text-underline-offset: 0.2em;
+}
+.public-home a:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+}
+.public-home-kicker {
+    color: var(--accent-ink);
+    font-weight: 650;
+}
+.public-home-lead {
+    max-width: 58ch;
+    font-size: 1.1rem;
+}
+.public-home-note {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.public-home-hero,
+.public-home-features,
+.public-home-details {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    margin-bottom: 1.5rem;
+}
+.public-home-hero {
+    align-items: center;
+    gap: clamp(1.25rem, 4vw, 3rem);
+}
+.public-home-actions,
+.public-home-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    margin: 1.25rem 0;
+}
+.public-home a.public-home-primary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0.7rem 1rem;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 650;
+    text-decoration: none;
+}
+.public-home-preview,
+.public-home-features article,
+.public-home-details article {
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+}
+.public-home-preview-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    color: var(--muted);
+}
+.public-home-preview .public-home-current {
+    padding: 0.75rem;
+    border-left: 4px solid var(--accent);
+    border-radius: 5px;
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: 1.25rem;
+    font-weight: 650;
+}
+.public-home-details ol {
+    padding-left: 1.5rem;
+}
+.public-home-details li {
+    margin-bottom: 0.5rem;
+}
