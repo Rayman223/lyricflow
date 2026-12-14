@@ -4,7 +4,7 @@
     display: none;
 }
 @media (display-mode: standalone) {
-    .public-home {
+    #public-home {
         display: none;
     }
 }
@@ -113,9 +113,38 @@
     font-size: 1.25rem;
     font-weight: 650;
 }
-.public-home-details ol {
+.public-guide-page {
+    margin: 0;
+    background: var(--bg);
+}
+.public-guide-demo {
+    display: grid;
+    gap: clamp(1.25rem, 4vw, 3rem);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+.public-guide-page ol {
     padding-left: 1.5rem;
 }
-.public-home-details li {
+.public-guide-page li {
     margin-bottom: 0.5rem;
+}
+.public-guide-instructions {
+    max-width: 62ch;
+}
+.public-guide-video {
+    width: min(100%, 19rem);
+    margin: 0 auto;
+}
+.public-guide-video video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 412 / 840;
+    border-radius: 14px;
+    background: #101a20;
+}
+.public-guide-video figcaption {
+    margin-top: 0.75rem;
+    color: var(--muted);
+    font-size: 0.875rem;
 }

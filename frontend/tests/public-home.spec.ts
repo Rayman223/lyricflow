@@ -1,6 +1,19 @@
 import { expect, test } from '@playwright/test'
 
 const title = 'Offline lyrics teleprompter for musicians'
+const official = 'https://lyricflow.duckdns.org'
+const guides = [
+    {
+        path: '/tempo-demo',
+        heading: 'Scroll lyrics at your song’s BPM',
+        description: /scrolling at 120 BPM/,
+    },
+    {
+        path: '/offline-guide',
+        heading: 'Install LyricFlow and use it offline',
+        description: /install LyricFlow on Android, iPhone, or iPad/i,
+    },
+]
 
 test.describe('public SEO HTML', () => {
     test.use({ javaScriptEnabled: false })
@@ -21,8 +34,31 @@ test.describe('public SEO HTML', () => {
             'href',
             '#app',
         )
+        for (const { path } of guides) {
+            await expect(page.locator(`a[href="${path}"]`).first()).toBeVisible()
+        }
         await expect(page.locator('#app')).toHaveCount(1)
     })
+
+    for (const { path, heading, description } of guides) {
+        test(`serves indexable HTML at ${path}`, async ({ page }) => {
+            const response = await page.goto(path)
+            expect(response?.status()).toBe(200)
+            await expect(page).toHaveTitle(`${heading} | LyricFlow`)
+            await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+            await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+                'content',
+                description,
+            )
+            await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+                'href',
+                official + path,
+            )
+            await expect(
+                page.getByRole('link', { name: 'Try without an account' }),
+            ).toHaveAttribute('href', '/#app')
+        })
+    }
 })
 
 test('the public introduction leads to the existing sample and hides in the editor', async ({
@@ -71,13 +107,62 @@ test('focuses the sample when its link is followed before the library loads', as
     await expect(sample).toBeInViewport()
 })
 
-test('robots and sitemap advertise only the official public home', async ({ request }) => {
+test('robots and sitemap advertise the three official discovery pages', async ({ request }) => {
     const robots = await request.get('/robots.txt')
     expect(robots.ok()).toBeTruthy()
     expect(await robots.text()).toContain('Sitemap: https://lyricflow.duckdns.org/sitemap.xml')
     const sitemap = await request.get('/sitemap.xml')
     expect(sitemap.ok()).toBeTruthy()
-    expect(await sitemap.text()).toContain('<loc>https://lyricflow.duckdns.org/</loc>')
+    expect(
+        Array.from((await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g), (match) => match[1]),
+    ).toEqual(['/', ...guides.map(({ path }) => path)].map((path) => official + path))
+})
+
+test('plays the 30-second tempo clip on demand', async ({ page }) => {
+    const mediaPath = '/demo/lyricflow-tempo.mp4'
+    const initialRequests: string[] = []
+    page.on('request', (request) => {
+        if (new URL(request.url()).pathname === mediaPath) initialRequests.push(request.url())
+    })
+    await page.goto('/tempo-demo')
+    const video = page.locator('video')
+    await expect(video).toBeVisible()
+    await expect(video).toHaveAttribute('preload', 'none')
+    expect(initialRequests).toEqual([])
+
+    const loaded = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === mediaPath,
+    )
+    await video.evaluate((element: HTMLVideoElement) => element.play())
+    expect((await loaded).ok()).toBe(true)
+    const duration = await video.evaluate((element: HTMLVideoElement) => element.duration)
+    expect(duration).toBeCloseTo(30, 0)
+    await expect
+        .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+        .toBeGreaterThan(0)
+})
+
+test('the service worker opens each guide online and offline', async ({ page, context }) => {
+    await page.goto('/')
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready
+    })
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+
+    for (const { path, heading } of guides) {
+        await page.goto(path)
+        await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+    }
+
+    await context.setOffline(true)
+    for (const { path, heading } of guides) {
+        await page.goto(`${path}?source=guide`)
+        await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+    }
+    await page.getByRole('link', { name: 'Try without an account' }).click()
+    await expect(page).toHaveURL(/\/#app$/)
+    await expect(page.getByRole('button', { name: 'Try a sample' })).toBeVisible()
 })
 
 test('the service worker leaves sitemap and robots navigations to the server', async ({ page }) => {
