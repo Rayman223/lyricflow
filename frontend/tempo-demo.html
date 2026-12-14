@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>Scroll lyrics at your song’s BPM | LyricFlow</title>
+        <meta
+            name="description"
+            content="Watch LyricFlow scrolling at 120 BPM on a phone, then try the original sample and see how changing the tempo affects each lyric line."
+        />
+        <link rel="canonical" href="https://lyricflow.duckdns.org/tempo-demo" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="/src/public-home.css" />
+    </head>
+    <body class="public-guide-page">
+        <main class="public-home">
+            <nav class="public-home-links" aria-label="LyricFlow">
+                <a href="/">LyricFlow</a>
+                <a href="/offline-guide">Offline installation guide</a>
+            </nav>
+            <div class="public-guide-demo">
+                <div>
+                    <h1>Scroll lyrics at your song’s BPM</h1>
+                    <p class="public-home-lead">
+                        Follow the highlighted lyric line as you play. At 120 BPM in 4/4, one bar
+                        takes two seconds. Set longer lines to more than one bar when the words need
+                        extra time.
+                    </p>
+                    <div class="public-home-actions">
+                        <a class="public-home-primary" href="/#app">Try without an account</a>
+                        <a href="#tempo-video">Watch the demo</a>
+                    </div>
+                    <h2>Play the original sample</h2>
+                    <ol>
+                        <li>
+                            In an empty guest library, choose <strong>Try a sample</strong> to open
+                            <em>A little more light</em>.
+                        </li>
+                        <li>Choose <strong>Open prompter</strong>, then <strong>Start</strong>.</li>
+                        <li>
+                            Pause and lower <strong>Song BPM</strong> from 120 to 90. Tap a lyric
+                            line to return to it, then resume to see the highlight move more slowly.
+                        </li>
+                    </ol>
+                </div>
+                <figure class="public-guide-video" id="tempo-video">
+                    <video
+                        controls
+                        playsinline
+                        preload="none"
+                        poster="/demo/lyricflow-tempo.webp"
+                        width="412"
+                        height="840"
+                        aria-labelledby="tempo-video-caption"
+                    >
+                        <source src="/demo/lyricflow-tempo.mp4" type="video/mp4" />
+                        <a href="/demo/lyricflow-tempo.mp4">Download the demo video (MP4)</a>
+                    </video>
+                    <figcaption id="tempo-video-caption">
+                        30-second phone demo. The sample opens in the library, then the active lyric
+                        advances at 120 BPM and more slowly at 90 BPM. The clip has no audio.
+                    </figcaption>
+                </figure>
+            </div>
+        </main>
+    </body>
+</html>

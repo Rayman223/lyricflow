@@ -4,7 +4,7 @@
 
 LyricFlow is a music teleprompter for phones, tablets, and computers. The editor saves songs and drafts on your device. The prompter scrolls in time with the music or at a fixed speed in pixels per second. It works offline after the PWA first loads. Accounts, private sync, and the community catalog are optional. The interface and user guide are in English.
 
-Self-hosters publishing their own public instance should adapt the canonical and social URLs in `frontend/index.html` and `frontend/support.html` and the URLs in `public/robots.txt` and `public/sitemap.xml`.
+Self-hosters publishing their own public instance should adapt the canonical and social URLs in `frontend/index.html`, `frontend/tempo-demo.html`, `frontend/offline-guide.html`, and `frontend/support.html`, along with the URLs in `public/robots.txt` and `public/sitemap.xml`.
 
 ## Run locally
 

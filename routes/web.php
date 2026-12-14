@@ -21,6 +21,8 @@ $shell = function (string $file) {
 };
 Route::get('/', fn () => $shell('index.html'));
 Route::get('/support', fn () => $shell('support.html'));
+Route::get('/tempo-demo', fn () => $shell('tempo-demo.html'));
+Route::get('/offline-guide', fn () => $shell('offline-guide.html'));
 
 Route::middleware(PrivateResponse::class)->group(function (): void {
     Route::get('/api/support', [SupportController::class, 'index'])->middleware([ActiveAccount::class, 'throttle:60,1']);

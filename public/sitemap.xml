@@ -3,4 +3,10 @@
     <url>
         <loc>https://lyricflow.duckdns.org/</loc>
     </url>
+    <url>
+        <loc>https://lyricflow.duckdns.org/tempo-demo</loc>
+    </url>
+    <url>
+        <loc>https://lyricflow.duckdns.org/offline-guide</loc>
+    </url>
 </urlset>

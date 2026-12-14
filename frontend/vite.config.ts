@@ -89,7 +89,7 @@ export default defineConfig({
                     /^\/auth(?:\/|$)/,
                     /^\/up$/,
                     /^\/(?:robots\.txt|sitemap\.xml)(?:\?|$)/,
-                    /^\/support\/*(?:\?|$)/,
+                    /^\/(?:support|tempo-demo|offline-guide)\/*(?:\?|$)/,
                 ],
                 runtimeCaching: [
                     {
@@ -99,6 +99,22 @@ export default defineConfig({
                             /^\/support\/*$/.test(url.pathname),
                         handler: 'NetworkOnly',
                         options: { precacheFallback: { fallbackURL: '/support.html' } },
+                    },
+                    {
+                        urlPattern: ({ sameOrigin, request, url }) =>
+                            sameOrigin &&
+                            request.mode === 'navigate' &&
+                            /^\/tempo-demo\/*$/.test(url.pathname),
+                        handler: 'NetworkOnly',
+                        options: { precacheFallback: { fallbackURL: '/tempo-demo.html' } },
+                    },
+                    {
+                        urlPattern: ({ sameOrigin, request, url }) =>
+                            sameOrigin &&
+                            request.mode === 'navigate' &&
+                            /^\/offline-guide\/*$/.test(url.pathname),
+                        handler: 'NetworkOnly',
+                        options: { precacheFallback: { fallbackURL: '/offline-guide.html' } },
                     },
                 ],
                 // Activation is explicit; each tab saves or defers its own reload.
@@ -116,6 +132,8 @@ export default defineConfig({
             input: [
                 fileURLToPath(new URL('./index.html', import.meta.url)),
                 fileURLToPath(new URL('./support.html', import.meta.url)),
+                fileURLToPath(new URL('./tempo-demo.html', import.meta.url)),
+                fileURLToPath(new URL('./offline-guide.html', import.meta.url)),
             ],
         },
     },
