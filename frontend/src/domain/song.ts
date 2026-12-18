@@ -1,3 +1,4 @@
+import type { ImportSource } from './syncedLyrics'
 import type { Arrangement } from './score'
 import type { MusicLinks } from './musicLinks'
 
@@ -15,6 +16,13 @@ export interface SongSettings {
 
 export type ReaderSettings = Partial<Pick<SongSettings, 'bpm' | 'pixelsPerSecond' | 'fontSize'>>
 
+export interface IntroChange {
+    before: string
+    after: string
+    bpm: number
+    beatsPerBar: number
+}
+
 export interface Song {
     id: string
     formatVersion: 1
@@ -26,6 +34,7 @@ export interface Song {
     settings: SongSettings
     updatedAt: string
     source?: SongSource
+    importSource?: ImportSource
 }
 
 export interface SharedContent {

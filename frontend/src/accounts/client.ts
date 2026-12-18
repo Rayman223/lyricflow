@@ -77,9 +77,11 @@ export async function accountRequest<
         credentials: 'same-origin',
         cache: 'no-store',
         signal:
-            (path === '/api/sync' || path.startsWith('/api/community/')) &&
+            (path === '/api/sync' ||
+                path.startsWith('/api/import/') ||
+                path.startsWith('/api/community/')) &&
             typeof AbortSignal.timeout === 'function'
-                ? AbortSignal.timeout(15000)
+                ? AbortSignal.timeout(path === '/api/import/youtube-music' ? 20000 : 15000)
                 : undefined,
         headers: {
             'Content-Type': 'application/json',

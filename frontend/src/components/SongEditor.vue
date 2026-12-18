@@ -4,6 +4,8 @@ import type { SharingEntry } from '../community/model'
 import { sharingEnabled } from '../community/model'
 import SharingStatus from './SharingStatus.vue'
 import type { Song } from '../domain/song'
+import TimingPreview from './ImportTiming.vue'
+import { readLrc, timedLyrics, type ImportedSong } from '../domain/syncedLyrics'
 import {
     musicServices,
     validMusicLinks,
@@ -17,10 +19,12 @@ import ModalDialog from './ModalDialog.vue'
 import ScoresPanel from './ScoresPanel.vue'
 import TimingFields from './TimingFields.vue'
 import TapTempo from './TapTempo.vue'
+import SongImport from './SongImport.vue'
 import { textareaCaret } from './textareaCaret'
 
 const props = defineProps<{
     song: Song
+    isNew: boolean
     savedState: 'saved' | 'pending' | 'error'
     saveError: string
     busy: boolean
@@ -69,6 +73,57 @@ const parsed = computed(() => parseLyrics(model.value.lyrics))
 const help = ref(false)
 const localError = ref('')
 const snapshot = () => structuredClone(toRaw(model.value))
+
+const canImport = computed(() => {
+    const song = model.value
+    return (
+        props.isNew &&
+        !song.title &&
+        !song.artist &&
+        !song.lyrics &&
+        !song.musicLinks?.youtube &&
+        !song.musicLinks?.youtubeMusic
+    )
+})
+
+const original = computed(
+    () => model.value.importSource && readLrc({ ...model.value.importSource, album: '' }),
+)
+const rebuildMode = ref(model.value.importSource?.timing ?? 'beats')
+const rebuildKey = ref(0)
+function restoreTiming() {
+    const source = model.value.importSource
+    if (!source || !original.value) return
+    const lyrics = timedLyrics(original.value, source.bpm, 'exact')
+    if (!lyrics) {
+        localError.value = t('importTimingError')
+        return
+    }
+    if (!window.confirm(t('confirmRestore'))) return
+    model.value.settings.bpm = source.bpm
+    model.value.lyrics = lyrics
+    rebuildMode.value = 'exact'
+    rebuildKey.value++
+}
+function importSong({ title, artist, lyrics, videoId, bpm, importSource }: ImportedSong) {
+    if (!canImport.value || props.busy) return
+    // Keep nested arrangements cloneable by the draft and save handlers.
+    rebuildMode.value = importSource.timing
+    const song = toRaw(model.value)
+    model.value = {
+        ...song,
+        importSource,
+        title,
+        artist,
+        lyrics,
+        musicLinks: {
+            ...song.musicLinks,
+            youtubeMusic: 'https://music.youtube.com/watch?v=' + videoId,
+            youtube: 'https://www.youtube.com/watch?v=' + videoId,
+        },
+        settings: { ...song.settings, bpm, countIn: 0, speedMode: 'bpm', presentation: 'line' },
+    }
+}
 
 function hideTags() {
     tagsRequested = false
@@ -312,6 +367,7 @@ async function insert() {
                 <SharingStatus :entry="sharing" details-only />
                 <p v-if="sharingError" role="status">{{ sharingError }}</p>
             </div>
+            <SongImport v-if="canImport" @apply="importSong" />
             <div class="field-grid metadata">
                 <label
                     >{{ t('title')
@@ -461,6 +517,21 @@ async function insert() {
                 <summary>{{ t('music') }}</summary>
                 <TimingFields :settings="model.settings" />
                 <TapTempo @apply="model.settings.bpm = $event" />
+                <details v-if="original && model.importSource" class="notice">
+                    <summary>{{ t('originalTiming') }}</summary>
+                    <p>{{ t('rebuildHint', { bpm: model.settings.bpm }) }}</p>
+                    <button type="button" @click="restoreTiming">
+                        {{ t('originalBpm', { bpm: model.importSource.bpm }) }}
+                    </button>
+                    <TimingPreview
+                        :key="rebuildKey"
+                        v-model="rebuildMode"
+                        :version="original"
+                        :bpm="model.settings.bpm"
+                        rebuild
+                        @apply="model.lyrics = $event"
+                    />
+                </details>
             </details>
             <p v-if="localError || saveError" class="notice error" role="alert">
                 {{ localError || saveError }}

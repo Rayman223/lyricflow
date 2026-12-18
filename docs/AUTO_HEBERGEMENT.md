@@ -38,6 +38,10 @@ proxy_set_header X-Forwarded-For $remote_addr;
 
 Vérifier que `/up` renvoie HTTP 200 via HTTPS et que la PWA s’ouvre.
 
+## Importer des paroles synchronisées
+
+Le serveur doit pouvoir joindre `www.youtube.com` et `lrclib.net` en HTTPS pour importer un morceau à partir d’un lien YouTube Music. Le préremplissage facultatif du BPM utilise également `api.deezer.com` et `api.reccobeats.com`. Aucune clé supplémentaire n’est requise. Si le tempo est indisponible, le champ propose 120 BPM, modifiable avant l’import. Le mode **Exact timestamps** conserve le calage initial des paroles. Voir le [format de conversion](FORMAT_MUSICAL.md#conversion-des-paroles-synchronisées).
+
 ## Activer les comptes
 
 1. Créer une base MariaDB et un utilisateur dédiés. Renseigner les paramètres `DB_*` dans `.env.production`. L’adresse doit être joignable depuis le conteneur. Si MariaDB est un autre conteneur, joindre les deux services au même réseau Docker et utiliser le nom du service comme `DB_HOST`.

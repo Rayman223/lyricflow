@@ -42,6 +42,26 @@ class PrivateSyncTest extends TestCase
         return $this->postJson('/api/sync', ['accountId' => $accountId ?? $this->owner->id, 'cursor' => $cursor, ...($op ? ['operation' => $op] : [])]);
     }
 
+    public function test_original_lyric_timing_is_optional_and_private(): void
+    {
+        $op = $this->operation();
+        $source = ['lyrics' => "[00:02.30] First\n[00:04] Next", 'duration' => 30.1, 'bpm' => 115.7, 'timing' => 'beats'];
+        $op['value']['song']['importSource'] = $source;
+        $op['value']['draft'] = $op['value']['song'];
+        $this->exchange($op)->assertOk()->assertJsonPath('records.0.value.song.importSource', $source)
+            ->assertJsonPath('records.0.value.draft.importSource', $source);
+        $migration = require database_path('migrations/2026_12_18_000001_add_private_import_source_format.php');
+        $before = DB::table('private_records')->value('value');
+        $migration->up();
+        $migration->up();
+        $this->assertSame($before, DB::table('private_records')->value('value'));
+        foreach (['duration' => 0, 'bpm' => 1001, 'timing' => 'bad', 'other' => 'extra'] as $key => $value) {
+            $invalid = $this->operation();
+            $invalid['value']['song']['importSource'] = [$key => $value] + $source;
+            $this->exchange($invalid)->assertUnprocessable();
+        }
+    }
+
     public function test_music_links_round_trip_with_incomplete_private_drafts(): void
     {
         $op = $this->operation();

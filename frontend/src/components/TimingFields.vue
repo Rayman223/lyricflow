@@ -8,7 +8,7 @@ defineProps<{ settings: SongSettings }>()
     <div class="field-grid">
         <label
             >{{ t('bpm')
-            }}<input v-model.number="settings.bpm" type="number" min="1" max="1000" step="1"
+            }}<input v-model.number="settings.bpm" type="number" min="1" max="1000" step="any"
         /></label>
         <label
             >{{ t('beats')

@@ -97,6 +97,22 @@ test('shows music links without overflow and preserves playback controls in both
     await checkLinks(page)
 })
 
+test('keeps lyrics visible with intro controls open and wake lock unavailable', async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'wakeLock', { value: undefined })
+    })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await create(page)
+    await page.getByRole('button', { name: 'Open prompter', exact: true }).click()
+    await page.getByText('Adjust intro · 0 ms').click()
+    await expect(page.getByRole('button', { name: 'Keep screen awake' })).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Show lyrics 50 ms later' })).toBeInViewport()
+    await expect(page.locator('.lyric-row.active')).toBeInViewport({ ratio: 0.5 })
+    await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeInViewport()
+})
+
 test('publishes links with consent, restores them on another device and opens them anonymously', async ({
     page,
     context,

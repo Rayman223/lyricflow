@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb'
 import { t } from '../i18n/en'
-import type { ReaderSettings, Song } from '../domain/song'
+import type { IntroChange, ReaderSettings, Song } from '../domain/song'
 import type { RemoteRecord, SyncEntry, SyncOperation, SyncResponse, SyncValue } from './sync-types'
 import {
     sharedContent,
@@ -76,7 +76,7 @@ export class QuotaError extends Error {}
 export class LibraryRemovedError extends Error {}
 
 export function openLibrary(name = 'lyricflow') {
-    return openDB<LibrarySchema>(name, 9, {
+    return openDB<LibrarySchema>(name, 10, {
         upgrade(db, oldVersion, _next, transaction) {
             // Append future migrations here. Never recreate a populated object store.
             if (oldVersion < 1) {
@@ -115,6 +115,10 @@ export function openLibrary(name = 'lyricflow') {
             if (oldVersion < 9) {
                 // Optional arrangements v1; retain songs, drafts, revisions and retry hashes.
                 transaction.objectStore('preferences').put('1', 'scoreFormat')
+            }
+            if (oldVersion < 10) {
+                // Optional private LRCLIB source. Keep prior songs and queued writes untouched.
+                transaction.objectStore('preferences').put('1', 'importSourceFormat')
             }
         },
         blocking(_old, _next, event) {
@@ -201,12 +205,20 @@ export class Library {
             throw error
         }
     }
-    async updateReaderSettings(id: string, settings: ReaderSettings) {
+    async updateReaderSettings(id: string, settings: ReaderSettings, intro?: IntroChange) {
         const tx = this.db.transaction(syncStores, 'readwrite')
         try {
             await this.checkGeneration(tx)
             const song = await tx.objectStore('songs').get(id)
-            if (!song) {
+            // The reader converts beats and bars to seconds using its own timing.
+            // Identical lyrics in another tab or draft may use a different clock.
+            const matchesIntro = (record: Song) =>
+                !intro ||
+                (record.lyrics === intro.before &&
+                    record.settings.speedMode === 'bpm' &&
+                    record.settings.bpm === intro.bpm &&
+                    record.settings.beatsPerBar === intro.beatsPerBar)
+            if (!song || !matchesIntro(song)) {
                 await tx.done
                 return false
             }
@@ -217,9 +229,10 @@ export class Library {
                 ['songs', song],
                 ['drafts', draft],
             ] as const) {
-                if (record)
+                if (record && matchesIntro(record))
                     await tx.objectStore(store).put({
                         ...record,
+                        lyrics: intro?.after ?? record.lyrics,
                         settings: { ...record.settings, ...settings },
                         updatedAt,
                     })

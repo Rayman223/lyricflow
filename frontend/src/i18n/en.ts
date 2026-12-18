@@ -63,6 +63,68 @@ export const en = {
     supportRefunded: '{amount} refunded',
     scores: 'Scores',
     musicLinks: 'Music links',
+    importSong: 'Import from YouTube Music',
+    importHint:
+        'Paste a link to find lyrics on LRCLIB and look up the tempo via Deezer and ReccoBeats. Check the recording before importing.',
+    importLink: 'YouTube Music share link',
+    importInvalid: 'Paste an HTTPS track link from music.youtube.com.',
+    importLoading: 'Looking for synced lyrics…',
+    importVideoError: 'YouTube could not identify this track. Try the album version.',
+    importNetworkError:
+        'Could not reach the song lookup service. Check your connection and try again.',
+    importMissing:
+        'No matching synced lyrics found. Try the album version or enter the lyrics manually.',
+    importLimit: 'Too many lookups. Please wait a minute and try again.',
+    importBreakLimit:
+        'The selected breaks push the lyrics over the 100,000-character limit. Uncheck one or more breaks to continue.',
+    importShiftError:
+        'This intro adjustment does not fit the current timing. In Adjust intro, press the middle button to reset it to 0 ms.',
+    importTimingError: 'These timings cannot be imported. Check the BPM or try another version.',
+    importVersion: 'LRCLIB recording',
+    importUnknownAlbum: 'Unknown album',
+    importSummary: '{count} timed lines · First line at {start}',
+    compareRecordings: 'Compare original LRCLIB timings',
+    recordingDetails: 'Starts at {start} · {count} lines · {pauses} pauses',
+    lookingUpTempo: 'Looking up tempo… Enter your own BPM to import now.',
+    retryTempo: 'Retry tempo lookup',
+    introShift: 'Adjust intro',
+    introChanged: 'Intro not saved. Reopen this song to load the latest changes.',
+    earlier: 'Show lyrics {ms} ms earlier',
+    later: 'Show lyrics {ms} ms later',
+    resetShift: 'Reset intro adjustment',
+    suggestBreaks: 'Possible instrumental breaks ({count})',
+    suggestBreakHint:
+        'Select a long line to sing for four beats and wait for the rest. The next line keeps its start time.',
+    breakBeats: 'About {beats} beats',
+    previewCodes: 'Preview lyric codes',
+    originalTiming: 'Original LRCLIB timings',
+    confirmRestore:
+        'Replace your current lyrics, edits, pauses and tempo with the original LRCLIB timing and import BPM?',
+    originalBpm: 'Restore original timestamps at {bpm} BPM',
+    rebuildHint:
+        'Preview new codes at {bpm} BPM from the private original. Rebuilding replaces lyrics, edits and pauses.',
+    rebuildTiming: 'Rebuild lyrics and timing',
+    confirmRebuild:
+        'Replace the current lyrics, including any manual edits and pauses, with this preview?',
+    importBpm: 'Reference BPM',
+    importBpmSearch: 'Look up BPM on SongBPM',
+    importCopySearch: 'Copy artist and title',
+    importSearchCopied: 'Copied. Paste into SongBPM to find the tempo.',
+    importCopyManually: 'Copy this text and paste it into SongBPM',
+    importBpmFound: 'ReccoBeats estimates {bpm} BPM for this recording.',
+    importBpmMissing: 'No matching tempo found. The default is 120 BPM.',
+    importBpmUnavailable: 'Tempo lookup is unavailable. You can still import the lyrics.',
+    importRetryLookup: 'Restart song lookup',
+    importTiming: 'Line timing',
+    importWholeBeats: 'Whole beats',
+    importExactTiming: 'Exact timestamps',
+    importBeatHint:
+        'Lines and pauses follow the nearest beat from the start of the track. Each cue can shift by up to half a beat.',
+    importUseExact:
+        'These timings do not fit whole beats. Choose Exact timestamps to keep every line.',
+    importBpmHint:
+        'Fractional beats keep the original timestamps. Changing the BPM after import changes playback speed.',
+    importApply: 'Use in private draft',
     optionalLink: 'link (optional)',
     musicLinksHint:
         'Add up to one HTTPS video or track link per service. Links are included when you share this song.',

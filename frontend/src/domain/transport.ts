@@ -18,7 +18,7 @@ export class Transport {
     private metronomePosition = 0
 
     constructor(
-        public readonly items: Item[],
+        public items: Item[],
         public settings: SongSettings,
     ) {
         this.select(0)
@@ -97,11 +97,40 @@ export class Transport {
         return item.beats ?? (item.bars ?? this.settings.barsPerLine) * this.settings.beatsPerBar
     }
 
-    private rate() {
-        if (this.item?.kind === 'pause' && this.item.pause!.unit === 'seconds') return 1
-        if (this.item?.kind === 'lyric' && this.settings.speedMode === 'pixels')
+    private rate(item = this.item) {
+        if (item?.pause?.unit === 'seconds') return 1
+        if (item?.kind === 'lyric' && this.settings.speedMode === 'pixels')
             return this.settings.pixelsPerSecond
-        return this.bpm / 60
+        return effectiveBpm(item?.tempo ?? null, this.settings.bpm) / 60
+    }
+
+    /** Reposition a BPM score at the same playback instant after editing its intro.
+     * The new position may be on either side of a pause or lyric boundary.
+     * Preserve the metronome phase, count-in and paused state. */
+    replaceIntro(items: Item[], now: number) {
+        this.tick(now)
+        if (this.state === 'ended') {
+            this.items = items
+            this.select(items.length)
+            return
+        }
+        let elapsed = (this.total - this.remaining) / this.rate()
+        for (let i = 0; i < this.index; i++) {
+            const item = this.items[i]!
+            if (item.kind !== 'section') elapsed += this.units(item, i) / this.rate(item)
+        }
+        this.items = items
+        this.select(0)
+        while (this.item) {
+            const duration = this.total / this.rate()
+            if (elapsed + 1e-9 < duration) {
+                this.remaining = this.total - elapsed * this.rate()
+                return
+            }
+            elapsed = Math.max(0, elapsed - duration)
+            this.select(this.index + 1)
+        }
+        this.state = 'ended'
     }
 
     private select(index: number) {
