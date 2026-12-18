@@ -83,6 +83,28 @@ test('rejects invalid URLs, recovers from failures, and leaves manual edits alon
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('')
 })
 
+test('preserves an existing arrangement when importing into an untitled draft', async ({
+    page,
+}) => {
+    await page.route(endpoint, (route) => route.fulfill({ json: result }))
+    const input = await open(page)
+    await page.getByRole('button', { name: 'New arrangement' }).click()
+    const workspace = page.getByRole('dialog', { name: 'Score workspace' })
+    await workspace.getByRole('button', { name: 'Tools', exact: true }).click()
+    await workspace.getByLabel('Arrangement name', { exact: true }).fill('Intro study')
+    await workspace.getByRole('button', { name: 'Back to song' }).click()
+    await input.fill(link)
+    await page.getByRole('button', { name: 'Use in private draft' }).click()
+    await page.getByRole('button', { name: 'Back to library' }).click()
+    await page.reload()
+    await page.getByRole('button', { name: 'Continue editing', exact: true }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue(result.title)
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(/First take only/)
+    await expect(page.locator('.score-list-row')).toContainText('Intro study')
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await expect(page.locator('.song-open')).toHaveCount(1)
+})
+
 test('discards results for a previous link', async ({ page }) => {
     let finish!: () => void
     const gate = new Promise<void>((resolve) => {

@@ -33,6 +33,18 @@ describe('synced lyric import', () => {
         expect(parsed.items.map((i) => i.kind)).toEqual(['pause', 'lyric', 'lyric'])
         expect(parsed.items[1]?.text).toBe('[pause seconds=3]')
     })
+    it('merges redundant empty cues before checking the minimum pause duration', () => {
+        const version = read('[00:00.001]\n[00:02] A\n[00:04]\n[00:04.007]\n[00:08] B')!
+        expect(timedLyrics(version, 120)).toBe(
+            '[pause seconds=2]\n[line beats=4] A\n[pause seconds=4]\n[line beats=44] B',
+        )
+    })
+    it('keeps Unicode line breaks within a single playable cue', () => {
+        const version = read('[00:00] One\u2028two\u2029three')!
+        const parsed = parseLyrics(timedLyrics(version, 120)!)
+        expect(parsed.errors).toEqual([])
+        expect(parsed.items.map((item) => item.text)).toEqual(['One two three'])
+    })
     it('rejects unusable sources and out-of-range values', () => {
         for (const value of [
             '',

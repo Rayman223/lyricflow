@@ -87,7 +87,8 @@ const canImport = computed(() => {
 
 function importSong({ title, artist, lyrics, videoId, bpm }: ImportedSong) {
     if (!canImport.value || props.busy) return
-    const song = model.value
+    // Keep nested arrangements cloneable by the draft and save handlers.
+    const song = toRaw(model.value)
     model.value = {
         ...song,
         title,

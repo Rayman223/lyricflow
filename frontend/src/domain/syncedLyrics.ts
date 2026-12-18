@@ -46,7 +46,8 @@ export function readLrc(version: LyricsVersion) {
             )
         }
         if (!timestamps.length) return null
-        const text = line.slice(position)
+        // A Unicode line separator inside a cue must not break the player's line grammar.
+        const text = line.slice(position).replace(/[\u2028\u2029]/g, ' ')
         for (const ms of timestamps) cues.push({ ms, text })
     }
     const timeline: Cue[] = []
@@ -62,9 +63,11 @@ export function readLrc(version: LyricsVersion) {
             if (cue.text) prev.text = prev.text ? prev.text + ' / ' + cue.text : cue.text
         } else timeline.push({ ms, text: cue.text })
     }
-    const vocals = timeline.filter((cue) => cue.text)
+    // An empty timestamp ends a vocal. Further silent markers do not split the pause.
+    const steps = timeline.filter((cue, i) => cue.text || timeline[i - 1]?.text)
+    const vocals = steps.filter((cue) => cue.text)
     if (!vocals.length) return null
-    return { album: version.album, bpm: version.bpm, end, timeline, vocals }
+    return { album: version.album, bpm: version.bpm, end, timeline: steps, vocals }
 }
 
 export type Timeline = NonNullable<ReturnType<typeof readLrc>>

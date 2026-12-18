@@ -26,7 +26,7 @@ Route::get('/tempo-demo', fn () => $shell('tempo-demo.html'));
 Route::get('/offline-guide', fn () => $shell('offline-guide.html'));
 
 Route::middleware(PrivateResponse::class)->group(function (): void {
-    Route::post('/api/import/youtube-music', SongImportController::class)->middleware('throttle:12,1');
+    Route::post('/api/import/youtube-music', SongImportController::class)->middleware('throttle:12,1,song-import');
     Route::get('/api/support', [SupportController::class, 'index'])->middleware([ActiveAccount::class, 'throttle:60,1']);
     Route::post('/api/support/stripe/webhook', [SupportController::class, 'webhook']);
     Route::get('/api/session', [AccountController::class, 'session'])->middleware(ActiveAccount::class);

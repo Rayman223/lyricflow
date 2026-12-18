@@ -14,6 +14,20 @@ class SongImportTest extends TestCase
 
     private const META = ['title' => 'Example', 'author_name' => 'The Test - Topic'];
 
+    public function test_support_visits_do_not_consume_the_import_quota(): void
+    {
+        config(['lyricflow.accounts_enabled' => false]);
+        Http::fake(['www.youtube.com/oembed*' => Http::response([], 404)]);
+
+        $this->getJson('/api/support')->assertOk();
+        for ($i = 0; $i < 12; $i++) {
+            $this->postJson(self::PATH, self::VIDEO)->assertNotFound();
+        }
+        $this->postJson(self::PATH, self::VIDEO)->assertTooManyRequests();
+        Http::assertSentCount(12);
+        $this->getJson('/api/support')->assertOk()->assertHeader('X-RateLimit-Remaining', '58');
+    }
+
     public function test_only_video_ids_are_accepted(): void
     {
         Http::preventStrayRequests();
