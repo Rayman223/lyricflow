@@ -55,8 +55,17 @@
     margin-bottom: 1rem;
 }
 .profile-controls label {
-    flex: 1;
-    min-width: 150px;
+    flex: 1 1 9rem;
+    min-width: 0;
+    max-width: 22rem;
+}
+.profile-controls select {
+    font-size: 1rem;
+    padding-block: 0.5rem;
+}
+.profile-controls button {
+    font-size: 0.85rem;
+    color: var(--accent-ink);
 }
 .wake-status {
     display: flex;
@@ -125,13 +134,20 @@ button.primary {
     color: var(--accent-text);
     border-color: transparent;
 }
+button.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+button.quiet:not(.danger, .remove-library):hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+}
 button.quiet {
     border-color: transparent;
     background: transparent;
 }
 button.danger {
     background: var(--error);
-    color: white;
+    color: var(--error-text);
     border-color: transparent;
 }
 button:focus-visible,
@@ -148,7 +164,8 @@ h2,
 p {
     margin: 0;
 }
-h1 {
+h1,
+.library-title {
     font-size: clamp(1.8rem, 5vw, 2.35rem);
     line-height: 1.15;
     letter-spacing: -0.055em;
@@ -207,25 +224,18 @@ textarea::placeholder {
     gap: 8px;
     justify-content: space-between;
     align-items: center;
-    min-height: 96px;
+    min-height: 80px;
     padding: 16px 0;
     border-bottom: 1px solid var(--border);
 }
-.brand {
+.app-header .support-nav {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
-    color: var(--text);
-    font-size: 1.3rem;
-    font-weight: 700;
-    letter-spacing: -0.05em;
-    text-decoration: none;
+    min-height: 44px;
+    margin-left: auto;
 }
-.brand-mark {
-    font-size: 2.4rem;
-    line-height: 0.8;
-    color: var(--accent);
-    transform: rotate(-10deg);
+.support-nav + .header-actions {
+    margin-left: 0;
 }
 .header-actions {
     display: flex;
@@ -288,24 +298,55 @@ textarea::placeholder {
     color: var(--muted);
     font-size: 0.9rem;
 }
+.library {
+    overflow-wrap: anywhere;
+}
+.library .screen-heading {
+    margin-bottom: 1.5rem;
+}
+.library .screen-heading > button {
+    flex-shrink: 0;
+}
+.library-search {
+    position: relative;
+    margin-bottom: 1rem;
+}
+.library-search svg {
+    position: absolute;
+    top: 50%;
+    left: 1rem;
+    transform: translateY(-50%);
+    width: 1.2rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    pointer-events: none;
+}
+.library-search input {
+    font-size: 1rem;
+    padding-left: 2.8rem;
+}
 .library-meta {
     display: flex;
     justify-content: space-between;
     color: var(--muted);
-    font-size: 0.75rem;
-    padding: 0 0 16px;
-    border-bottom: 1px solid var(--border);
+    font-size: 0.8rem;
+    gap: 1rem;
+    padding: 0 0 12px;
 }
 .empty-state {
-    padding: 64px 12px 60px;
+    padding: clamp(2rem, 5vw, 3.5rem) 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 1rem;
     text-align: center;
 }
 .empty-mark {
-    font-size: 4rem;
-    color: var(--accent-ink);
-    line-height: 1;
-    display: block;
-    margin-bottom: 24px;
+    width: 3.5rem;
+    stroke: var(--accent-ink);
+    stroke-linecap: round;
+    stroke-width: 4;
+    margin-bottom: 1rem;
 }
 .empty-state p {
     max-width: 320px;
@@ -317,18 +358,49 @@ textarea::placeholder {
     list-style: none;
     padding: 0;
     margin: 0;
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
 }
 .song-card {
-    border-bottom: 1px solid var(--border);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 0.9rem;
+    padding: 0.85rem 1rem 0.25rem;
+}
+.song-card:focus-within,
+.song-card:hover {
+    border-color: var(--accent);
+}
+.song-open:hover .song-icon {
+    color: var(--accent-text);
+    background: var(--accent);
+}
+@media (min-width: 42rem) {
+    .song-card:has(.song-open + .song-actions) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1rem;
+        padding-block: 1rem;
+    }
+    .song-card .song-open {
+        flex: 1 1 16rem;
+        min-width: 0;
+    }
+    .song-open + .song-actions {
+        margin-left: auto;
+    }
 }
 .song-open {
     display: flex;
+    flex-wrap: wrap;
     width: 100%;
-    padding: 24px 0 8px;
+    padding: 0;
     text-align: left;
     border: 0;
     background: transparent;
-    gap: 18px;
+    gap: clamp(0.6rem, 2vw, 1rem);
 }
 .song-icon {
     width: 48px;
@@ -339,11 +411,10 @@ textarea::placeholder {
     align-items: center;
     justify-content: center;
     color: var(--accent-ink);
-    font-size: 1.3rem;
     flex-shrink: 0;
 }
 .song-text {
-    flex: 1;
+    flex: 1 1 6rem;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -359,21 +430,22 @@ textarea::placeholder {
     margin-top: 3px;
 }
 .song-tempo {
+    margin-left: auto;
     font-size: 0.9rem;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
 }
 .song-tempo small {
     color: var(--muted);
-    font-size: 0.6rem;
+    font-size: 0.7rem;
 }
 .song-actions {
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    padding-bottom: 8px;
+    flex-wrap: wrap;
 }
 .song-actions button {
+    min-width: 44px;
     font-size: 0.8rem;
     padding: 0.4rem 0.8rem;
 }
@@ -381,6 +453,22 @@ textarea::placeholder {
     color: var(--accent-ink);
     font-size: 0.7rem;
     margin-right: auto;
+}
+.library-storage .local-note {
+    margin-top: 0;
+}
+.library-storage {
+    margin-top: 2rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
+}
+button.remove-library:hover:not(:disabled) {
+    text-decoration: underline;
+}
+button.remove-library {
+    color: var(--error);
+    padding-inline: 0;
+    font-size: 0.8rem;
 }
 .local-note {
     margin-top: 32px;
@@ -954,10 +1042,25 @@ textarea::placeholder {
 }
 @media (max-width: 600px) {
     .app-header {
-        min-height: 80px;
+        padding-block: 0.75rem;
     }
-    .header-actions {
-        gap: 8px;
+    .support-nav + .header-actions {
+        flex-basis: 100%;
+        gap: 0.5rem;
+    }
+    .connectivity {
+        font-size: 0.7rem;
+    }
+    .account-button {
+        flex: 1 1 6rem;
+        max-width: 180px;
+        margin-right: auto;
+        padding-inline: 0.5rem;
+        font-size: 0.9rem;
+        text-align: left;
+    }
+    .profile-controls label {
+        font-size: 0.8rem;
     }
     .screen {
         padding-top: 32px;
@@ -980,9 +1083,6 @@ textarea::placeholder {
     }
     .editor .metadata {
         grid-template-columns: 1fr;
-    }
-    .empty-state {
-        padding: 48px 0;
     }
     .draft-card {
         align-items: flex-start;
@@ -1076,7 +1176,10 @@ textarea::placeholder {
     align-items: center;
     flex-wrap: wrap;
     gap: 0.75rem;
-    margin-block: 1rem;
+    min-height: 46px;
+    margin-left: auto;
+    font-size: 0.8rem;
+    color: var(--muted);
 }
 .conflict-card {
     border-top: 1px solid var(--border);
@@ -1146,6 +1249,10 @@ textarea::placeholder {
     padding: 0.5rem 1rem;
     gap: 0.5rem;
     font-size: 0.85rem;
+}
+.library-navigation,
+.draft-card .actions {
+    flex-wrap: wrap;
 }
 .library-navigation {
     margin-block: 1rem;

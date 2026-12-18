@@ -180,3 +180,100 @@ test('the service worker leaves sitemap and robots navigations to the server', a
     expect(robots?.headers()['content-type']).toContain('text/plain')
     expect(await robots?.text()).toContain('Sitemap: https://lyricflow.duckdns.org/sitemap.xml')
 })
+
+test('keeps long song metadata within a narrow library in both themes', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.goto('/')
+    const viewportWidth = () => page.evaluate(() => document.documentElement.scrollWidth)
+    expect(await viewportWidth()).toBe(320)
+    await page.getByRole('link', { name: 'Try without an account' }).click()
+    await page.getByRole('button', { name: 'New song' }).click()
+    const artist = 'Artist'.repeat(16)
+    await page.getByLabel('Title', { exact: true }).fill('Rehearsal')
+    await page.getByLabel('Artist', { exact: true }).fill(artist)
+    await page.getByLabel('Lyrics', { exact: true }).fill('One more line')
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await expect(page.getByText(artist, { exact: true })).toBeVisible()
+    for (const theme of ['dark', 'light']) {
+        await page.getByRole('button', { name: 'Switch to ' + theme + ' mode' }).click()
+        expect(await viewportWidth()).toBe(320)
+        const artistFits = await page
+            .getByText(artist, { exact: true })
+            .evaluate((element) => element.scrollWidth <= element.clientWidth)
+        expect(artistFits).toBe(true)
+    }
+})
+
+test('the preview and browser color follow the library theme across reloads', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto('/')
+    const preview = page.locator('.public-home-preview')
+    const browserColor = page.locator('meta[name="theme-color"]')
+    const colors = () =>
+        preview.evaluate((panel) => ({
+            surface: getComputedStyle(panel).backgroundColor,
+            text: getComputedStyle(panel).color,
+            line: getComputedStyle(panel.querySelector('.public-home-current')!).backgroundColor,
+            wave: getComputedStyle(panel.querySelector('.public-home-wave path')!).stroke,
+        }))
+    await page.getByRole('button', { name: 'Switch to light mode' }).waitFor()
+    const dark = await colors()
+    const darkBar = await browserColor.getAttribute('content')
+    await page.getByRole('button', { name: 'Switch to light mode' }).click()
+    const light = await colors()
+    expect(light.surface).not.toBe(dark.surface)
+    expect(light.text).not.toBe(dark.text)
+    expect(light.line).not.toBe(dark.line)
+    expect(light.wave).not.toBe(dark.wave)
+    const lightBar = await browserColor.getAttribute('content')
+    expect(lightBar).not.toBe(darkBar)
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible()
+    expect(await colors()).toEqual(light)
+    await expect(browserColor).toHaveAttribute('content', lightBar!)
+})
+
+test('keeps library controls and song metadata separate with enlarged text', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Try a sample' }).click()
+    await page.getByLabel('Song BPM', { exact: true }).fill('1000')
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    for (const selector of [
+        '.app-header .brand',
+        '.app-header .support-nav',
+        '.account-button',
+        '.song-text',
+        '.song-tempo',
+    ]) {
+        const control = page.locator(selector)
+        await expect(control).toBeVisible()
+        expect(await control.evaluate((e) => e.scrollWidth <= e.clientWidth), selector).toBe(true)
+    }
+    const brand = await page.locator('.app-header .brand').boundingBox()
+    const support = await page.locator('.app-header .support-nav').boundingBox()
+    expect(brand!.x + brand!.width <= support!.x || brand!.y + brand!.height <= support!.y).toBe(
+        true,
+    )
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible()
+})
+
+for (const path of ['/', '/support']) {
+    test(`uses the saved dark browser color before Vue starts at ${path}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: 'light' })
+        await page.addInitScript(() => localStorage.setItem('lyricflow.theme', 'dark'))
+        await page.route('**/assets/*.js', (route) => route.abort())
+        await page.goto(path)
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+        const background = await page.evaluate(() =>
+            getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+        )
+        await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+            'content',
+            background,
+        )
+    })
+}

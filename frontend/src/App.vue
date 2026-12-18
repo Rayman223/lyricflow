@@ -423,6 +423,15 @@ let accountWrites: Promise<void> = Promise.resolve()
 const editing = ref<Song>(),
     reading = ref<Song>()
 const theme = ref(document.documentElement.dataset.theme || 'light')
+watch(
+    theme,
+    () => {
+        const bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+        if (bar)
+            bar.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+    },
+    { immediate: true, flush: 'post' },
+)
 const error = ref(''),
     ready = ref(false),
     saveError = ref('')
@@ -1209,12 +1218,12 @@ onBeforeUnmount(() => {
             :inert="updateBusy"
         >
             <a href="/" class="brand" @click.prevent="back"
-                ><span class="brand-mark" aria-hidden="true">≋</span>LyricFlow</a
+                ><img src="/icon.svg" width="36" height="36" alt="" />LyricFlow</a
             >
+            <a v-if="screen === 'library'" class="support-nav" href="/support">{{
+                t('support')
+            }}</a>
             <div class="header-actions">
-                <a v-if="screen === 'library'" class="support-nav" href="/support">{{
-                    t('support')
-                }}</a>
                 <button
                     v-if="screen === 'library' && accountSession?.enabled"
                     class="quiet account-button"
@@ -1270,6 +1279,18 @@ onBeforeUnmount(() => {
                 :inert="updateBusy"
                 :aria-busy="updateBusy"
             >
+                <div class="screen-heading">
+                    <div>
+                        <p class="eyebrow">{{ t('tagline') }}</p>
+                        <component :is="showPublicHome ? 'h2' : 'h1'" class="library-title">
+                            {{ t('library') }}
+                        </component>
+                        <p class="muted">{{ t('intro') }}</p>
+                    </div>
+                    <button ref="newSongButton" class="primary" @click="begin()">
+                        + {{ t('newSong') }}
+                    </button>
+                </div>
                 <div class="profile-controls">
                     <label
                         >{{ t('localProfile')
@@ -1290,17 +1311,31 @@ onBeforeUnmount(() => {
                     >
                         {{ t('copyGuest') }}
                     </button>
-                    <button
-                        class="quiet"
-                        :disabled="accountSession?.user?.id === activeProfile"
-                        @click="removeLocalLibrary"
-                    >
-                        {{ t('removeLocalLibrary') }}
-                    </button>
+                    <div class="sync-status" role="status">
+                        {{
+                            t(
+                                (
+                                    {
+                                        saved: 'saved',
+                                        pending: 'syncPending',
+                                        syncing: 'syncing',
+                                        synced: 'synced',
+                                        signin: 'signInToSync',
+                                        error: 'syncError',
+                                    } as const
+                                )[syncState],
+                            )
+                        }}
+                        <button
+                            v-if="activeProfile !== 'guest'"
+                            class="quiet"
+                            :disabled="syncState === 'syncing'"
+                            @click="syncPrivate"
+                        >
+                            {{ t('syncNow') }}
+                        </button>
+                    </div>
                 </div>
-                <p v-if="accountSession?.user?.id === activeProfile" class="local-note">
-                    {{ t('removeLocalLibrarySignOut') }}
-                </p>
                 <nav
                     v-if="accountSession?.user"
                     class="actions library-navigation"
@@ -1315,30 +1350,6 @@ onBeforeUnmount(() => {
                     </button>
                 </nav>
                 <p v-if="profileMessage" role="status" class="notice">{{ profileMessage }}</p>
-                <div class="sync-status" role="status">
-                    {{
-                        t(
-                            (
-                                {
-                                    saved: 'saved',
-                                    pending: 'syncPending',
-                                    syncing: 'syncing',
-                                    synced: 'synced',
-                                    signin: 'signInToSync',
-                                    error: 'syncError',
-                                } as const
-                            )[syncState],
-                        )
-                    }}
-                    <button
-                        v-if="activeProfile !== 'guest'"
-                        class="quiet"
-                        :disabled="syncState === 'syncing'"
-                        @click="syncPrivate"
-                    >
-                        {{ t('syncNow') }}
-                    </button>
-                </div>
                 <section v-if="conflicts.length" class="notice" :aria-label="t('syncConflicts')">
                     <h2>{{ t('syncConflicts') }}</h2>
                     <p>{{ t('conflictHint') }}</p>
@@ -1377,18 +1388,6 @@ onBeforeUnmount(() => {
                 <p v-if="sharingNetworkError" class="notice error" role="status">
                     {{ sharingNetworkError }}
                 </p>
-                <div class="screen-heading">
-                    <div>
-                        <p class="eyebrow">{{ t('tagline') }}</p>
-                        <component :is="showPublicHome ? 'h2' : 'h1'" class="library-title">
-                            {{ t('library') }}
-                        </component>
-                        <p class="muted">{{ t('intro') }}</p>
-                    </div>
-                    <button ref="newSongButton" class="primary" @click="begin()">
-                        + {{ t('newSong') }}
-                    </button>
-                </div>
                 <div class="library-meta">
                     <span>{{
                         t(
@@ -1402,12 +1401,23 @@ onBeforeUnmount(() => {
                     }}</span
                     ><span>{{ t('private') }}</span>
                 </div>
-                <label v-if="songs.length"
-                    >{{ t('searchLibrary')
-                    }}<input v-model="librarySearch" type="search" maxlength="200"
-                /></label>
+                <label v-if="songs.length" class="library-search">
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <circle cx="10" cy="10" r="7" />
+                        <path d="m15 15 6 6" />
+                    </svg>
+                    <input
+                        v-model="librarySearch"
+                        type="search"
+                        maxlength="200"
+                        :aria-label="t('searchLibrary')"
+                        :placeholder="t('searchLibrary')"
+                    />
+                </label>
                 <div v-if="!songs.length" class="empty-state">
-                    <span class="empty-mark" aria-hidden="true">≋</span>
+                    <svg class="empty-mark" viewBox="0 0 64 48" aria-hidden="true">
+                        <path d="M4 20v8m8-16v24m8-16v8m8-24v40m8-32v24m8-20v16m8-21v26m8-17v8" />
+                    </svg>
                     <h2>{{ t('noSongs') }}</h2>
                     <p>{{ t('noSongsHint') }}</p>
                     <button id="try-sample" @click="begin(demoSong())">
@@ -1417,7 +1427,12 @@ onBeforeUnmount(() => {
                 <ul v-else class="song-list">
                     <li v-for="song in filteredSongs" :key="song.id" class="song-card">
                         <button class="song-open" @click="openReader(song)">
-                            <span class="song-icon" aria-hidden="true">♫</span
+                            <span class="song-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                                    <path
+                                        d="M6 4a1 1 0 0 1 1.53-.85l13 8a1 1 0 0 1 0 1.7l-13 8A1 1 0 0 1 6 20Z"
+                                    />
+                                </svg> </span
                             ><span class="song-text"
                                 ><strong
                                     >{{ song.title || t('untitled') }}
@@ -1500,7 +1515,19 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                 </section>
-                <p class="local-note">{{ t('localNotice') }}</p>
+                <div class="library-storage">
+                    <p class="local-note">{{ t('localNotice') }}</p>
+                    <button
+                        class="quiet remove-library"
+                        :disabled="accountSession?.user?.id === activeProfile"
+                        @click="removeLocalLibrary"
+                    >
+                        {{ t('removeLocalLibrary') }}
+                    </button>
+                    <p v-if="accountSession?.user?.id === activeProfile" class="local-note">
+                        {{ t('removeLocalLibrarySignOut') }}
+                    </p>
+                </div>
             </main>
             <CommunityPanel
                 v-else-if="screen === 'community' && accountSession?.user"
