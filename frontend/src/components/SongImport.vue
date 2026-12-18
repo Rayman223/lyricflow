@@ -38,6 +38,10 @@ const lyrics = computed(() => version.value && timedLyrics(version.value, bpm.va
 const retry = ref(0)
 const loading = ref(false)
 const error = ref('')
+const copyStatus = ref<'idle' | 'copied' | 'manual'>('idle')
+const searchText = computed(() =>
+    result.value ? result.value.artist + ' ' + result.value.title : '',
+)
 const clock = (ms: number) => {
     const seconds = Math.floor(ms / 1000)
     return (
@@ -55,6 +59,7 @@ const clock = (ms: number) => {
 
 watch([videoId, retry], ([id], _, onCleanup) => {
     result.value = undefined
+    copyStatus.value = 'idle'
     index.value = 0
     error.value = ''
     loading.value = !!id
@@ -87,6 +92,16 @@ watch([videoId, retry], ([id], _, onCleanup) => {
         clearTimeout(timer)
     })
 })
+
+async function copySearch() {
+    const song = result.value
+    try {
+        await navigator.clipboard.writeText(searchText.value)
+        if (result.value === song) copyStatus.value = 'copied'
+    } catch {
+        if (result.value === song) copyStatus.value = 'manual'
+    }
+}
 
 function apply() {
     if (!result.value || !lyrics.value || !videoId.value) return
@@ -157,6 +172,23 @@ function apply() {
                 <template v-else>{{ t('importBpmMissing') }}</template>
                 {{ t('importBpmHint') }}
             </p>
+        </template>
+        <div v-if="result" class="bpm-search">
+            <button type="button" @click="copySearch">{{ t('importCopySearch') }}</button>
+            <a href="https://songbpm.com/" target="_blank" rel="noopener noreferrer">
+                {{ t('importBpmSearch') }} <span aria-hidden="true">↗</span>
+            </a>
+            <p v-if="copyStatus === 'copied'" role="status">{{ t('importSearchCopied') }}</p>
+            <label v-else-if="copyStatus === 'manual'">
+                {{ t('importCopyManually') }}
+                <input
+                    readonly
+                    :value="searchText"
+                    @focus="($event.target as HTMLInputElement).select()"
+                />
+            </label>
+        </div>
+        <template v-if="version && result">
             <button v-if="result.tempoUnavailable" type="button" @click="retry++">
                 {{ t('importRetryLookup') }}
             </button>
@@ -187,5 +219,23 @@ blockquote {
 select {
     min-width: 0;
     text-overflow: ellipsis;
+}
+.bpm-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+.bpm-search a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 44px;
+    color: var(--accent-ink);
+    text-underline-offset: 4px;
+}
+.bpm-search label {
+    min-width: 0;
+    width: 100%;
 }
 </style>

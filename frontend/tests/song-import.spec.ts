@@ -32,12 +32,14 @@ test('previews versions, applies only on request, and saves an offline private s
     await expect(page.getByText('First take only')).toBeVisible()
     await expect(page.getByLabel('Reference BPM')).toHaveValue('164')
     await expect(page.getByText(/ReccoBeats estimates 164 BPM/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Look up BPM on SongBPM' })).toBeVisible()
     expect(ids).toEqual([{ videoId: 'ab_cde-fghi' }])
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('')
     await page.getByLabel('LRCLIB recording').selectOption({ index: 1 })
     await expect(page.getByText('Opening', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Reference BPM')).toHaveValue('120')
     await expect(page.getByText(/No matching tempo found/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Look up BPM on SongBPM' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.getByLabel('Reference BPM').fill('96')
     await page.getByRole('button', { name: 'Use in private draft' }).click()
@@ -61,9 +63,60 @@ test('previews versions, applies only on request, and saves an offline private s
     await expect(page.getByText('Import from YouTube Music')).toHaveCount(0)
 })
 
+test('opens a manual BPM search with only the artist and title and keeps the preview', async ({
+    page,
+    context,
+}) => {
+    const song = {
+        ...result,
+        artist: 'Band & Friends',
+        title: 'Café + Moon',
+        versions: [result.versions[1]],
+        tempoUnavailable: true,
+    }
+    await page.route(endpoint, (route) => route.fulfill({ json: song }))
+    const visits: string[] = []
+    await context.route('https://songbpm.com/**', (route) => {
+        visits.push(route.request().url())
+        return route.fulfill({ contentType: 'text/html', body: 'Search' })
+    })
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+            value: {
+                writeText: (text: string) => {
+                    document.body.dataset.copied = text
+                },
+            },
+        })
+    })
+    const input = await open(page)
+    await input.fill(link + '&si=private')
+    await page.getByRole('button', { name: 'Copy artist and title' }).click()
+    await expect(page.getByText(/Copied. Paste into SongBPM/)).toBeVisible()
+    await expect(page.locator('body')).toHaveAttribute('data-copied', 'Band & Friends Café + Moon')
+    expect(visits).toEqual([])
+    const opened = context.waitForEvent('page')
+    await page.getByRole('link', { name: 'Look up BPM on SongBPM' }).click()
+    const tab = await opened
+    await expect(tab).toHaveURL('https://songbpm.com/')
+    expect(visits).toEqual(['https://songbpm.com/'])
+    expect(await tab.evaluate(() => [window.opener === null, document.referrer])).toEqual([
+        true,
+        '',
+    ])
+    await tab.close()
+    await expect(page.getByLabel('Reference BPM')).toHaveValue('120')
+    await page.getByLabel('Reference BPM').fill('96')
+    await page.getByRole('button', { name: 'Use in private draft' }).click()
+    await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('96')
+})
+
 test('distinguishes a tempo outage from a missing match and retries the lookup', async ({
     page,
 }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', { value: undefined })
+    })
     let attempts = 0
     await page.route(endpoint, (route) =>
         route.fulfill({
@@ -78,10 +131,14 @@ test('distinguishes a tempo outage from a missing match and retries the lookup',
     await expect(page.getByText(/No matching tempo found/)).toHaveCount(0)
     await expect(page.getByLabel('Reference BPM')).toHaveValue('120')
     await expect(page.getByRole('button', { name: 'Use in private draft' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Copy artist and title' }).click()
+    const manual = page.getByLabel('Copy this text and paste it into SongBPM')
+    await expect(manual).toHaveValue('Example Band The Lantern')
     const retry = page.getByRole('button', { name: 'Restart song lookup' })
     await retry.click()
     await expect(page.getByLabel('Reference BPM')).toHaveValue('164')
     await expect(retry).toHaveCount(0)
+    await expect(manual).toHaveCount(0)
 })
 
 test('rejects invalid URLs, recovers from failures, and leaves manual edits alone', async ({
