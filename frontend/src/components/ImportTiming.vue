@@ -31,6 +31,13 @@ const base = computed(() => {
     )
     return timedLyrics(props.version, props.bpm, timing.value, breaks)
 })
+// Only retry without breaks when the selected pauses prevent generation.
+const breaksTooLong = computed(
+    () =>
+        !base.value &&
+        selected.value.length > 0 &&
+        !!timedLyrics(props.version, props.bpm, timing.value),
+)
 const adjust = computed(() => (base.value ? prepareIntro(base.value, props.bpm) : null))
 const lyrics = computed(() => adjust.value?.(shift.value))
 const firstLineMs = computed(() => {
@@ -56,12 +63,13 @@ function apply() {
         </select>
     </label>
     <p>{{ timing === 'beats' ? t('importBeatHint') : t('importBpmHint') }}</p>
-    <template v-if="adjust">
-        <p v-if="lyrics">
+    <template v-if="adjust || breaksTooLong">
+        <p v-if="breaksTooLong" role="alert">{{ t('importBreakLimit') }}</p>
+        <p v-else-if="lyrics">
             {{ t('importSummary', { count: version.vocals.length, start: clock(firstLineMs) }) }}
         </p>
         <p v-else role="alert">{{ t('importShiftError') }}</p>
-        <details>
+        <details v-if="adjust">
             <summary>{{ t('introShift') }} · {{ shift }} ms</summary>
             <IntroShift v-model="shift" :adjust="adjust" />
         </details>

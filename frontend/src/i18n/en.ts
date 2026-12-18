@@ -75,6 +75,8 @@ export const en = {
     importMissing:
         'No matching synced lyrics found. Try the album version or enter the lyrics manually.',
     importLimit: 'Too many lookups. Please wait a minute and try again.',
+    importBreakLimit:
+        'The selected breaks push the lyrics over the 100,000-character limit. Uncheck one or more breaks to continue.',
     importShiftError:
         'This intro adjustment does not fit the current timing. In Adjust intro, press the middle button to reset it to 0 ms.',
     importTimingError: 'These timings cannot be imported. Check the BPM or try another version.',

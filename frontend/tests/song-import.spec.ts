@@ -127,6 +127,41 @@ test('helps reset an invalid intro adjustment without changing the chosen timing
     )
 })
 
+test('lets the user undo a break that exceeds the lyric limit without losing timing', async ({
+    page,
+}) => {
+    const prefix =
+        '[line beats=20] First\n[line beats=4] Second\n[line beats=4] Third\n[line beats=4] '
+    const last = 'x'.repeat(100000 - prefix.length)
+    const lyrics = '[00:00] First\n[00:10] Second\n[00:12] Third\n[00:14] ' + last
+    await page.route(endpoint, (route) =>
+        route.fulfill({
+            json: { ...result, versions: [{ album: 'Studio', duration: 16, lyrics, bpm: 120 }] },
+        }),
+    )
+    await (await open(page)).fill(link)
+    const apply = page.getByRole('button', { name: 'Use in private draft' })
+    const timing = page.getByRole('combobox', { name: 'Line timing' })
+    await page.getByText(/Possible instrumental breaks/).click()
+    const pause = page.getByRole('checkbox', { name: /First/ })
+    const alert = page.locator('.import-panel [role="alert"]')
+    for (const mode of ['beats', 'exact']) {
+        await timing.selectOption(mode)
+        await expect(apply).toBeEnabled()
+        await pause.check()
+        await expect(alert).toContainText('100,000-character limit')
+        await expect(apply).toBeDisabled()
+        await expect(pause).toBeVisible()
+        await expect(pause).toBeChecked()
+        await pause.uncheck()
+        await expect(alert).toHaveCount(0)
+        await expect(timing).toHaveValue(mode)
+        await expect(apply).toBeEnabled()
+    }
+    await apply.click()
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(prefix + last)
+})
+
 test('offers exact timestamps instead of losing lyrics shorter than a beat', async ({ page }) => {
     await page.route(endpoint, (route) =>
         route.fulfill({
