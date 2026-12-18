@@ -13,7 +13,7 @@ import {
     shallowRef,
     watch,
 } from 'vue'
-import type { Song, ReaderSettings } from '../domain/song'
+import type { Song, ReaderSettings, IntroChange } from '../domain/song'
 import { parseLyrics } from '../domain/parser'
 import { Transport } from '../domain/transport'
 import { t } from '../i18n/en'
@@ -21,7 +21,7 @@ import { t } from '../i18n/en'
 const props = defineProps<{ song: Song; theme: string; adjustable?: boolean }>()
 const emit = defineEmits<{
     close: []
-    settings: [settings: ReaderSettings, intro?: { before: string; after: string }]
+    settings: [settings: ReaderSettings, intro?: IntroChange]
     theme: []
 }>()
 const parsed = shallowReactive(parseLyrics(props.song.lyrics))
@@ -439,7 +439,8 @@ async function adjustIntro(ms: number) {
     introShift.value = ms
     engine.replaceIntro(next.items, performance.now())
     parsed.items = next.items
-    emit('settings', {}, { before: props.song.lyrics, after })
+    const { bpm, beatsPerBar } = engine.settings
+    emit('settings', {}, { before: props.song.lyrics, after, bpm, beatsPerBar })
     sync()
     await nextTick()
     measure()

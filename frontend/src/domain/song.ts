@@ -16,6 +16,13 @@ export interface SongSettings {
 
 export type ReaderSettings = Partial<Pick<SongSettings, 'bpm' | 'pixelsPerSecond' | 'fontSize'>>
 
+export interface IntroChange {
+    before: string
+    after: string
+    bpm: number
+    beatsPerBar: number
+}
+
 export interface Song {
     id: string
     formatVersion: 1

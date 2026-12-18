@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb'
 import { t } from '../i18n/en'
-import type { ReaderSettings, Song } from '../domain/song'
+import type { IntroChange, ReaderSettings, Song } from '../domain/song'
 import type { RemoteRecord, SyncEntry, SyncOperation, SyncResponse, SyncValue } from './sync-types'
 import {
     sharedContent,
@@ -205,16 +205,20 @@ export class Library {
             throw error
         }
     }
-    async updateReaderSettings(
-        id: string,
-        settings: ReaderSettings,
-        intro?: { before: string; after: string },
-    ) {
+    async updateReaderSettings(id: string, settings: ReaderSettings, intro?: IntroChange) {
         const tx = this.db.transaction(syncStores, 'readwrite')
         try {
             await this.checkGeneration(tx)
             const song = await tx.objectStore('songs').get(id)
-            if (!song || (intro && song.lyrics !== intro.before)) {
+            // The reader converts beats and bars to seconds using its own timing.
+            // Identical lyrics in another tab or draft may use a different clock.
+            const matchesIntro = (record: Song) =>
+                !intro ||
+                (record.lyrics === intro.before &&
+                    record.settings.speedMode === 'bpm' &&
+                    record.settings.bpm === intro.bpm &&
+                    record.settings.beatsPerBar === intro.beatsPerBar)
+            if (!song || !matchesIntro(song)) {
                 await tx.done
                 return false
             }
@@ -225,7 +229,7 @@ export class Library {
                 ['songs', song],
                 ['drafts', draft],
             ] as const) {
-                if (record && (!intro || record.lyrics === intro.before))
+                if (record && matchesIntro(record))
                     await tx.objectStore(store).put({
                         ...record,
                         lyrics: intro?.after ?? record.lyrics,

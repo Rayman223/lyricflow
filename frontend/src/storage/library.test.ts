@@ -266,7 +266,12 @@ it('retains the private original without overwriting a different draft or newer 
     }
     await db.save(song)
     await db.saveDraft({ ...song, lyrics: 'Edited in another tab' })
-    const change = { before: song.lyrics, after: '[pause seconds=0.5]\nFirst' }
+    const change = {
+        bpm: 120,
+        beatsPerBar: 4,
+        before: song.lyrics,
+        after: '[pause seconds=0.5]\nFirst',
+    }
     expect(await db.updateReaderSettings(song.id, {}, change)).toBe(true)
     expect(await db.updateReaderSettings(song.id, {}, change)).toBe(false)
     expect((await db.list())[0]).toMatchObject({
@@ -276,3 +281,28 @@ it('retains the private original without overwriting a different draft or newer 
     expect((await db.drafts())[0]?.lyrics).toBe('Edited in another tab')
     db.close()
 })
+
+it.each([{ bpm: 60 }, { beatsPerBar: 3 }, { speedMode: 'pixels' as const }])(
+    'preserves an intro timed differently in a draft or a newer song (%o)',
+    async (settings) => {
+        const db = new Library(await openLibrary(crypto.randomUUID()))
+        const song = { ...newSong(), lyrics: '[pause bars=1]\nFirst' }
+        const edited = { ...song, settings: { ...song.settings, ...settings } }
+        const change = {
+            before: song.lyrics,
+            after: '[pause seconds=2.05]\nFirst',
+            bpm: 120,
+            beatsPerBar: 4,
+        }
+        await db.save(song)
+        await db.saveDraft(edited)
+        expect(await db.updateReaderSettings(song.id, {}, change)).toBe(true)
+        expect((await db.list())[0]?.lyrics).toBe(change.after)
+        expect(await db.drafts()).toEqual([edited])
+
+        await db.save(edited)
+        expect(await db.updateReaderSettings(song.id, {}, change)).toBe(false)
+        expect(await db.list()).toEqual([edited])
+        db.close()
+    },
+)
