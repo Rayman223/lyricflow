@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use GuzzleHttp\Exception\ResponseTransferException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -13,6 +14,12 @@ class SongImportTest extends TestCase
     private const VIDEO = ['videoId' => 'ab_cde-fghi'];
 
     private const META = ['title' => 'Example', 'author_name' => 'The Test - Topic'];
+
+    private static function interruptedResponse(Request $request): never
+    {
+        // The provider sent error headers but the connection broke during the body.
+        throw new ResponseTransferException('Partial response', $request->toPsrRequest(), Http::psr7Response('partial', 503));
+    }
 
     public function test_support_visits_do_not_consume_the_import_quota(): void
     {
@@ -83,12 +90,13 @@ class SongImportTest extends TestCase
         Http::fake([
             'www.youtube.com/*' => Http::response(self::META),
             'lrclib.net/*' => Http::response([['trackName' => 'Example', 'artistName' => 'The Test', 'duration' => 80, 'syncedLyrics' => '[00:00] Test']]),
-            'api.deezer.com/*' => Http::sequence()->pushFailedConnection()->push(['data' => [
-                ['artist' => ['name' => 'The Test'], 'title' => 'Example', 'duration' => 80, 'isrc' => 'USABC2400001'],
-            ]]),
-            'api.reccobeats.com/*' => Http::response([], 429),
+            'api.deezer.com/*' => Http::sequence()->pushFailedConnection()->pushResponse(self::interruptedResponse(...))
+                ->whenEmpty(Http::response(['data' => [
+                    ['artist' => ['name' => 'The Test'], 'title' => 'Example', 'duration' => 80, 'isrc' => 'USABC2400001'],
+                ]])),
+            'api.reccobeats.com/*' => Http::sequence()->pushStatus(429)->pushResponse(self::interruptedResponse(...)),
         ]);
-        for ($i = 0; $i < 2; $i++) {
+        for ($i = 0; $i < 4; $i++) {
             $this->postJson(self::PATH, self::VIDEO)->assertOk()
                 ->assertJsonPath('tempoUnavailable', true)
                 ->assertJsonPath('versions.0.lyrics', '[00:00] Test')->assertJsonMissingPath('versions.0.bpm');
@@ -98,10 +106,11 @@ class SongImportTest extends TestCase
     public function test_unavailable_video_and_provider_errors_stay_private(): void
     {
         Http::fake([
-            'www.youtube.com/*' => Http::sequence()->pushStatus(404)->push('', 302, ['Location' => 'https://other.invalid'])->push(self::META)->push(self::META),
-            'lrclib.net/*' => Http::sequence()->push('broken')->pushFailedConnection(),
+            'www.youtube.com/*' => Http::sequence()->pushStatus(404)->push('', 302, ['Location' => 'https://other.invalid'])
+                ->pushResponse(self::interruptedResponse(...))->whenEmpty(Http::response(self::META)),
+            'lrclib.net/*' => Http::sequence()->push('broken')->pushFailedConnection()->pushResponse(self::interruptedResponse(...)),
         ]);
-        foreach ([404, 502, 502, 502] as $status) {
+        foreach ([404, 502, 502, 502, 502, 502] as $status) {
             $response = $this->postJson(self::PATH, self::VIDEO)->assertStatus($status);
             $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         }

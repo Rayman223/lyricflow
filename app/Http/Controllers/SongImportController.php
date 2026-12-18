@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\RecordingTempo;
-use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -49,7 +49,7 @@ class SongImportController extends Controller
             if (! $search->ok() || ! is_array($results) || ! array_is_list($results)) {
                 return response()->json(['error' => 'provider_unavailable'], 502);
             }
-        } catch (ConnectionException) {
+        } catch (HttpClientException) {
             return response()->json(['error' => 'provider_unavailable'], 502);
         }
 

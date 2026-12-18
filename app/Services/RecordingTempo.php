@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -44,7 +44,7 @@ class RecordingTempo
             if (! $features->ok() || ! is_array($rows)) {
                 return null;
             }
-        } catch (ConnectionException) {
+        } catch (HttpClientException) {
             return null;
         }
 
