@@ -61,7 +61,25 @@ describe('synced lyric import', () => {
         expect(timedLyrics(read('[00:00] A\n[00:00.001] B')!, 120)).toBeNull()
     })
     it('splits a long final wait into supported durations', () => {
+        expect(timedLyrics(read('[00:00] Text', 500)!, 120)).toBe('[line beats=1000] Text')
         const version = read('[00:00] Text', 520)!
         expect(timedLyrics(version, 120)).toBe('[line beats=1000] Text\n[pause seconds=20]')
+    })
+    it.each([
+        [120, 500001],
+        [120, 500009],
+        [120, 500010],
+        [164, 365854],
+    ] as const)('preserves the full duration at %i BPM for a %i ms line', (bpm, ms) => {
+        const version = read('[00:00] Text', ms / 1000)!
+        const { items, errors } = parseLyrics(timedLyrics(version, bpm)!)
+        expect(errors).toEqual([])
+        expect(items[1]?.pause).toEqual({ unit: 'seconds', value: 0.01 })
+        const player = new Transport(items, { ...defaults, bpm, countIn: 0 })
+        player.start(0)
+        player.tick(ms - 0.1)
+        expect(player.state).toBe('playing')
+        player.tick(ms + 0.1)
+        expect(player.state).toBe('ended')
     })
 })

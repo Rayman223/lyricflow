@@ -76,6 +76,7 @@ export type Timeline = NonNullable<ReturnType<typeof readLrc>>
 export function timedLyrics({ timeline, end }: Timeline, bpm: number): string | null {
     if (!Number.isInteger(bpm) || bpm < 1 || bpm > 1000) return null
     const lines: string[] = []
+    const maxLineMs = Math.floor((1000 * 60000) / bpm)
     const pause = (ms: number) => lines.push(`[pause seconds=${ms / 1000}]`)
     const start = timeline[0]!.ms
     if (start > 0 && start < 10) return null
@@ -87,15 +88,14 @@ export function timedLyrics({ timeline, end }: Timeline, bpm: number): string | 
             pause(duration)
             continue
         }
-        const beats = Number(((duration * bpm) / 60000).toFixed(6))
+        // Reserve the minimum playable pause before converting the remaining time to beats.
+        const pauseMs = duration > maxLineMs ? Math.max(10, duration - maxLineMs) : 0
+        const beats = Number((((duration - pauseMs) * bpm) / 60000).toFixed(6))
         if (beats < 0.01) return null
         // Every external line is literal text, even when it looks like a timing code.
         const text = cue.text.replace(/[\\[\]]/g, '\\$&')
-        lines.push(`[line beats=${Math.min(beats, 1000)}] ${text}`)
-        if (beats > 1000) {
-            const rest = Math.round(duration - 60000000 / bpm)
-            if (rest >= 10) pause(rest)
-        }
+        lines.push(`[line beats=${beats}] ${text}`)
+        if (pauseMs) pause(pauseMs)
     }
     const result = lines.join('\n')
     return result.length <= 100000 ? result : null
