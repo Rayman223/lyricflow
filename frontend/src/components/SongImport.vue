@@ -4,17 +4,18 @@ import { accountRequest, AccountError } from '../accounts/client'
 import { validMusicLink } from '../domain/musicLinks'
 import { defaults } from '../domain/song'
 import {
-    nearestBeat,
+    clock,
     readLrc,
-    timedLyrics,
     type ImportTiming,
     type LyricsVersion,
     type Timeline,
     type ImportedSong,
 } from '../domain/syncedLyrics'
 import { t } from '../i18n/en'
+import TimingPreview from './ImportTiming.vue'
 
 interface Lookup<T = LyricsVersion> {
+    tempoToken?: string
     title: string
     artist: string
     versions: T[]
@@ -29,21 +30,39 @@ const videoId = computed(() =>
         ? new URL(link.value.trim()).searchParams.get('v')!
         : '',
 )
-const result = ref<Lookup<Timeline>>()
+type Recording = Timeline & { providerIndex: number; manualBpm?: number }
+const result = ref<Lookup<Recording>>()
 const index = ref(0)
-const bpm = ref(defaults.bpm)
 const timing = ref<ImportTiming>('beats')
 const version = computed(() => result.value?.versions[index.value])
-watch(version, (recording) => {
-    bpm.value = recording?.bpm ?? defaults.bpm
+const bpm = computed({
+    get: () => version.value?.manualBpm ?? version.value?.bpm ?? defaults.bpm,
+    set: (value: number) => {
+        if (version.value) version.value.manualBpm = value
+    },
 })
-const lyrics = computed(() => version.value && timedLyrics(version.value, bpm.value, timing.value))
-const firstLineMs = computed(() => {
-    const start = version.value?.vocals[0]?.ms ?? 0
-    return timing.value === 'beats' && lyrics.value
-        ? Math.round((nearestBeat(start, bpm.value) * 60000) / bpm.value)
-        : start
-})
+const searching = ref(false)
+async function lookupTempo() {
+    const song = result.value
+    if (!song?.tempoToken || searching.value) return
+    searching.value = true
+    try {
+        const { tempos } = await accountRequest<{ tempos: Record<number, number> | null }>(
+            '/api/import/tempo',
+            { token: song.tempoToken },
+        )
+        if (song !== result.value) return
+        song.tempoUnavailable = !tempos
+        if (tempos) for (const v of song.versions) v.bpm = tempos[v.providerIndex]
+    } catch (error) {
+        if (song !== result.value) return
+        song.tempoUnavailable = true
+        // An expired token needs a new lookup. Keep the current lyrics usable.
+        if (error instanceof AccountError && error.status === 422) delete song.tempoToken
+    } finally {
+        if (song === result.value) searching.value = false
+    }
+}
 const retry = ref(0)
 const loading = ref(false)
 const error = ref('')
@@ -51,22 +70,8 @@ const copyStatus = ref<'idle' | 'copied' | 'manual'>('idle')
 const searchText = computed(() =>
     result.value ? result.value.artist + ' ' + result.value.title : '',
 )
-const clock = (ms: number) => {
-    const seconds = Math.floor(ms / 1000)
-    return (
-        Math.floor(seconds / 60) +
-        ':' +
-        String(seconds % 60).padStart(2, '0') +
-        (ms % 1000
-            ? '.' +
-              String(ms % 1000)
-                  .padStart(3, '0')
-                  .replace(/0+$/, '')
-            : '')
-    )
-}
-
 watch([videoId, retry], ([id], _, onCleanup) => {
+    searching.value = false
     result.value = undefined
     copyStatus.value = 'idle'
     index.value = 0
@@ -76,12 +81,19 @@ watch([videoId, retry], ([id], _, onCleanup) => {
     let current = true
     const timer = setTimeout(async () => {
         try {
-            const data = await accountRequest<Lookup>('/api/import/youtube-music', { videoId: id })
+            const data = await accountRequest<Lookup>('/api/import/youtube-music', {
+                videoId: id,
+                deferTempo: true,
+            })
             if (!current) return
-            const versions = data.versions.map(readLrc).filter((v) => v !== null)
+            const versions = data.versions.flatMap((source, providerIndex) => {
+                const v = readLrc(source)
+                return v ? [{ ...v, providerIndex }] : []
+            })
             result.value = { ...data, versions }
             if (!versions.length)
                 error.value = t(data.versions.length ? 'importTimingError' : 'importMissing')
+            else void lookupTempo()
         } catch (e) {
             if (!current) return
             const status = e instanceof AccountError ? e.status : 0
@@ -112,13 +124,19 @@ async function copySearch() {
     }
 }
 
-function apply() {
-    if (!result.value || !lyrics.value || !videoId.value) return
+function apply(lyrics: string) {
+    if (!result.value || !version.value || !videoId.value) return
     emit('apply', {
         title: result.value.title,
         artist: result.value.artist,
         videoId: videoId.value,
-        lyrics: lyrics.value,
+        lyrics,
+        importSource: {
+            lyrics: version.value.lyrics,
+            duration: version.value.duration,
+            timing: timing.value,
+            bpm: bpm.value,
+        },
         bpm: bpm.value,
     })
 }
@@ -156,14 +174,29 @@ function apply() {
                     </option>
                 </select>
             </label>
-            <p>
-                {{
-                    t('importSummary', {
-                        count: version.vocals.length,
-                        start: clock(firstLineMs),
-                    })
-                }}
-            </p>
+            <details v-if="result.versions.length > 1">
+                <summary>{{ t('compareRecordings') }}</summary>
+                <ol>
+                    <li v-for="(v, i) in result.versions" :key="i">
+                        <button
+                            type="button"
+                            class="quiet"
+                            :aria-pressed="index === i"
+                            @click="index = i"
+                        >
+                            {{ v.album || t('importUnknownAlbum') }} · {{ clock(v.end) }}<br />
+                            {{
+                                t('recordingDetails', {
+                                    start: clock(v.vocals[0]!.ms),
+                                    count: v.vocals.length,
+                                    pauses: v.timeline.length - v.vocals.length,
+                                })
+                            }}
+                            {{ v.bpm ? ' · ' + v.bpm + ' BPM' : '' }}
+                        </button>
+                    </li>
+                </ol>
+            </details>
             <blockquote>
                 <div v-for="cue in version.vocals.slice(0, 3)" :key="cue.ms">{{ cue.text }}</div>
             </blockquote>
@@ -172,7 +205,8 @@ function apply() {
                 <input v-model.number="bpm" type="number" min="1" max="1000" step="1" />
             </label>
             <p aria-live="polite">
-                <template v-if="version.bpm">{{
+                <template v-if="searching">{{ t('lookingUpTempo') }}</template>
+                <template v-else-if="version.bpm">{{
                     t('importBpmFound', { bpm: version.bpm })
                 }}</template>
                 <template v-else-if="result.tempoUnavailable">{{
@@ -197,32 +231,38 @@ function apply() {
             </label>
         </div>
         <template v-if="version && result">
-            <button v-if="result.tempoUnavailable" type="button" @click="retry++">
-                {{ t('importRetryLookup') }}
+            <button
+                v-if="result.tempoUnavailable && !searching"
+                type="button"
+                @click="result.tempoToken ? lookupTempo() : retry++"
+            >
+                {{ t(result.tempoToken ? 'retryTempo' : 'importRetryLookup') }}
             </button>
-            <label>
-                {{ t('importTiming') }}
-                <select v-model="timing">
-                    <option value="beats">{{ t('importWholeBeats') }}</option>
-                    <option value="exact">{{ t('importExactTiming') }}</option>
-                </select>
-            </label>
-            <p>{{ timing === 'beats' ? t('importBeatHint') : t('importBpmHint') }}</p>
-            <p v-if="!lyrics" role="alert">
-                {{
-                    timing === 'beats' && timedLyrics(version, bpm, 'exact')
-                        ? t('importUseExact')
-                        : t('importTimingError')
-                }}
-            </p>
-            <button type="button" class="primary" :disabled="!lyrics" @click="apply">
-                {{ t('importApply') }}
-            </button>
+            <TimingPreview
+                :key="index"
+                v-model="timing"
+                :version="version"
+                :bpm="bpm"
+                :pending="searching && version.manualBpm === undefined"
+                @apply="apply"
+            />
         </template>
     </details>
 </template>
 
 <style scoped>
+ol {
+    padding-left: 1.25rem;
+}
+li button {
+    text-align: left;
+    overflow-wrap: anywhere;
+    width: 100%;
+}
+li button[aria-pressed='true'] {
+    outline: 2px solid var(--accent);
+}
+
 summary {
     cursor: pointer;
     font-weight: 650;

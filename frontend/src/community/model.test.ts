@@ -36,6 +36,19 @@ function publication(): Publication {
 }
 
 describe('private copies of community publications', () => {
+    it('excludes the original LRCLIB track from shared revisions', () => {
+        const song = newSong()
+        song.lyrics = 'Edited lyrics'
+        song.importSource = {
+            lyrics: '[00:02] Private original',
+            duration: 30,
+            bpm: 116,
+            timing: 'beats',
+        }
+        const content = sharedContent(song)
+        expect(content.lyrics).toBe('Edited lyrics')
+        expect(content).not.toHaveProperty('importSource')
+    })
     it('shares only musical content and creates independent private identities', () => {
         const pub = publication(),
             first = copyPublication(pub),

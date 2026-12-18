@@ -1054,19 +1054,22 @@ const discard = localAction(async (id: string) => {
         error.value = t('storageError')
     }
 })
-const readerSettings = localAction(async (settings: ReaderSettings) => {
-    if (!reading.value || profileSwitching.value) return
-    reading.value.settings = { ...reading.value.settings, ...settings }
-    try {
-        if (!library) throw new Error('storageUnavailable')
-        if (!(await library.updateReaderSettings(reading.value.id, settings)))
-            error.value = t('songRemoved')
-        await refresh()
-        scheduleSync()
-    } catch {
-        error.value = t('storageError')
-    }
-})
+const readerSettings = localAction(
+    async (settings: ReaderSettings, intro?: { before: string; after: string }) => {
+        if (!reading.value || profileSwitching.value) return
+        reading.value.settings = { ...reading.value.settings, ...settings }
+        if (intro) reading.value.lyrics = intro.after
+        try {
+            if (!library) throw new Error('storageUnavailable')
+            if (!(await library.updateReaderSettings(reading.value.id, settings, intro)))
+                error.value = t(intro ? 'introChanged' : 'songRemoved')
+            await refresh()
+            scheduleSync()
+        } catch {
+            error.value = t('storageError')
+        }
+    },
+)
 function stashDraft() {
     if (screen.value === 'editor' && pendingDraft) void flushDraft()
 }
@@ -1563,6 +1566,7 @@ onBeforeUnmount(() => {
                 :song="reading"
                 :theme="theme"
                 @close="screen = 'library'"
+                adjustable
                 @settings="readerSettings"
                 @theme="setTheme"
             >

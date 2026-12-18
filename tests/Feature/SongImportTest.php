@@ -75,6 +75,36 @@ class SongImportTest extends TestCase
         Http::assertSent(fn (Request $r) => $r->url() === 'https://lrclib.net/api/search?track_name=Example&artist_name=The%20Test');
     }
 
+    public function test_deferred_tempo_accepts_only_recent_metadata_from_the_importer(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'www.youtube.com/oembed*' => Http::response(self::META),
+            'lrclib.net/api/search*' => Http::response([
+                ['trackName' => 'Example', 'artistName' => 'The Test', 'duration' => 80, 'syncedLyrics' => '[00:10] Opening'],
+            ]),
+            'api.deezer.com/*' => Http::response(['data' => [
+                ['artist' => ['name' => 'The Test'], 'title' => 'Example', 'duration' => 80, 'isrc' => 'USABC2400001'],
+            ]]),
+            'api.reccobeats.com/*' => Http::response(['content' => [
+                ['isrc' => 'USABC2400001', 'tempo' => 115.49],
+                ['isrc' => 'USABC2400001', 'tempo' => 115.51],
+            ]]),
+        ]);
+        $response = $this->postJson(self::PATH, self::VIDEO + ['deferTempo' => true]);
+        $token = $response->assertOk()->assertJsonPath('versions.0.lyrics', '[00:10] Opening')
+            ->assertJsonMissingPath('versions.0.bpm')->json('tempoToken');
+        Http::assertSentCount(2);
+        $path = '/api/import/tempo';
+        $this->postJson($path, ['token' => 'invalid'])->assertUnprocessable();
+        $tempo = $this->postJson($path, ['token' => $token, 'artist' => 'Other']);
+        $tempo->assertOk()->assertExactJson(['tempos' => [116]]);
+        $this->assertStringContainsString('no-store', $tempo->headers->get('Cache-Control'));
+        $this->travel(31)->minutes();
+        $this->postJson($path, ['token' => $token])->assertUnprocessable();
+        Http::assertSentCount(4);
+    }
+
     public function test_official_video_with_no_synced_match(): void
     {
         Http::fake([

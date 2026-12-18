@@ -29,11 +29,11 @@ test('previews versions, applies only on request, and saves an offline private s
     await page.setViewportSize({ width: 320, height: 680 })
     const input = await open(page)
     await input.fill(link + '&si=do-not-send&drli=1')
-    await expect(page.getByText('First take only')).toBeVisible()
+    await expect(page.getByText('First take only', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Reference BPM')).toHaveValue('164')
     await expect(page.getByText(/ReccoBeats estimates 164 BPM/)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Look up BPM on SongBPM' })).toBeVisible()
-    expect(ids).toEqual([{ videoId: 'ab_cde-fghi' }])
+    expect(ids).toEqual([{ videoId: 'ab_cde-fghi', deferTempo: true }])
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('')
     await page.getByLabel('LRCLIB recording').selectOption({ index: 1 })
     await expect(page.getByText('Opening', { exact: true })).toBeVisible()
@@ -242,4 +242,110 @@ test('discards results for a previous link', async ({ page }) => {
     await page.getByRole('button', { name: 'Use in private draft' }).click()
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Different track')
     await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('164')
+})
+
+test('previews before tempo, retries independently and respects per-recording edits', async ({
+    page,
+}) => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => {
+        release = r
+    })
+    let calls = 0
+    await page.route(endpoint, (route) =>
+        route.fulfill({
+            json: {
+                ...result,
+                tempoToken: 'test',
+                versions: [
+                    { album: 'Invalid', duration: 30, lyrics: 'no timestamps' },
+                    ...result.versions.map((v) => ({ ...v, bpm: undefined })),
+                ],
+            },
+        }),
+    )
+    await page.route('**/api/import/tempo', async (route) => {
+        expect(route.request().postDataJSON()).toEqual({ token: 'test' })
+        if (!calls++) {
+            await gate
+            return route.fulfill({ json: { tempos: null } })
+        }
+        return route.fulfill({ json: { tempos: { 1: 116, 2: 164 } } })
+    })
+    await (await open(page)).fill(link)
+    await expect(page.getByText(/Looking up tempo/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Use in private draft' })).toBeDisabled()
+    await page.getByText('Compare original LRCLIB timings').click()
+    await page.getByRole('button', { name: /Second take.*Starts at 0:04/ }).click()
+    await expect(page.getByText('Opening', { exact: true })).toBeVisible()
+    const bpm = page.getByLabel('Reference BPM')
+    await bpm.fill('97')
+    release()
+    await page.getByRole('button', { name: 'Retry tempo lookup' }).click()
+    await expect(page.getByText(/ReccoBeats estimates 164 BPM/)).toBeVisible()
+    await expect(bpm).toHaveValue('97')
+    const select = page.getByLabel('LRCLIB recording')
+    await select.selectOption({ index: 0 })
+    await expect(bpm).toHaveValue('116')
+    await select.selectOption({ index: 1 })
+    await expect(bpm).toHaveValue('97')
+})
+
+test('splits a long line, shifts the intro while playing and restores private timings offline', async ({
+    page,
+    context,
+}) => {
+    await page.route(endpoint, (route) =>
+        route.fulfill({
+            json: {
+                ...result,
+                versions: [
+                    {
+                        album: 'One',
+                        duration: 16,
+                        lyrics: '[00:02.30] First\n[00:12.30] Next',
+                        bpm: 120,
+                    },
+                ],
+            },
+        }),
+    )
+    await (await open(page)).fill(link)
+    await page.getByText(/Possible instrumental breaks/).click()
+    await page.getByRole('checkbox', { name: /About 20 beats/ }).check()
+    await page.getByText('Preview lyric codes').click()
+    await expect(page.locator('.import-panel pre')).toContainText('[pause beats=16]')
+    await page.getByRole('button', { name: 'Use in private draft' }).click()
+    await page.getByRole('button', { name: 'Open prompter' }).click()
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await page.getByText(/Adjust intro/).click()
+    await page.getByRole('button', { name: 'Show lyrics 500 ms earlier' }).click()
+    await page.getByRole('button', { name: 'Show lyrics 50 ms later' }).click()
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await page.getByRole('button', { name: /Your library/ }).click()
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready
+    })
+    await context.setOffline(true)
+    await page.reload()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const lyrics = page.getByLabel('Lyrics', { exact: true })
+    const edited =
+        '[pause seconds=2.05]\n[line beats=4] First\n[pause beats=16]\n[line beats=7] Next'
+    await expect(lyrics).toHaveValue(edited)
+    await page.getByLabel('Song BPM', { exact: true }).fill('60')
+    await page.getByText('Original LRCLIB timings', { exact: true }).click()
+    const rebuild = page.getByRole('button', { name: 'Rebuild lyrics and timing' })
+    page.once('dialog', (dialog) => dialog.dismiss())
+    await rebuild.click()
+    await expect(lyrics).toHaveValue(edited)
+    page.once('dialog', (dialog) => dialog.accept())
+    await rebuild.click()
+    await expect(lyrics).toHaveValue('[pause beats=2]\n[line beats=10] First\n[line beats=4] Next')
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: /Restore original timestamps/ }).click()
+    await expect(lyrics).toHaveValue(
+        '[pause seconds=2.3]\n[line beats=20] First\n[line beats=7.4] Next',
+    )
+    await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('120')
 })

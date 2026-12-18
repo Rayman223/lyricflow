@@ -1,4 +1,12 @@
+export interface ImportSource {
+    lyrics: string
+    duration: number
+    timing: ImportTiming
+    bpm: number
+}
+
 export interface ImportedSong {
+    importSource: ImportSource
     title: string
     artist: string
     videoId: string
@@ -67,7 +75,7 @@ export function readLrc(version: LyricsVersion) {
     const steps = timeline.filter((cue, i) => cue.text || timeline[i - 1]?.text)
     const vocals = steps.filter((cue) => cue.text)
     if (!vocals.length) return null
-    return { album: version.album, bpm: version.bpm, end, timeline: steps, vocals }
+    return { ...version, end, timeline: steps, vocals }
 }
 
 export type Timeline = NonNullable<ReturnType<typeof readLrc>>
@@ -81,7 +89,21 @@ export function nearestBeat(ms: number, bpm: number) {
     return Math.round((ms * bpm) / 60000)
 }
 
-function wholeBeatLyrics({ timeline, end }: Timeline, bpm: number): string | null {
+// A long unmarked interval could be a sustained vocal. Only suggest a split.
+export function possibleBreaks({ timeline, end }: Timeline, bpm: number) {
+    return timeline.flatMap((cue, i) => {
+        const next = timeline[i + 1]
+        if (!cue.text || next?.text === '') return []
+        const beats = (((next?.ms ?? end) - cue.ms) * bpm) / 60000
+        return beats >= 16 ? [{ ...cue, beats: Math.round(beats) }] : []
+    })
+}
+
+function wholeBeatLyrics(
+    { timeline, end }: Timeline,
+    bpm: number,
+    breaks: ReadonlySet<number>,
+): string | null {
     const lines: string[] = []
     const pause = (beats: number) => {
         for (; beats > 0; beats -= 1000) lines.push(`[pause beats=${Math.min(beats, 1000)}]`)
@@ -94,7 +116,7 @@ function wholeBeatLyrics({ timeline, end }: Timeline, bpm: number): string | nul
         const duration = next - start
         if (cue.text) {
             if (duration === 0) return null
-            const beats = Math.min(duration, 1000)
+            const beats = Math.min(duration, breaks.has(cue.ms) ? 4 : 1000)
             lines.push(lyric(beats, cue.text))
             pause(duration - beats)
         } else pause(duration)
@@ -107,16 +129,24 @@ export function timedLyrics(
     version: Timeline,
     bpm: number,
     timing: ImportTiming = 'beats',
+    breaks: ReadonlySet<number> = new Set(),
 ): string | null {
     if (!Number.isInteger(bpm) || bpm < 1 || bpm > 1000) return null
-    const result = timing === 'beats' ? wholeBeatLyrics(version, bpm) : exactLyrics(version, bpm)
+    const result =
+        timing === 'beats'
+            ? wholeBeatLyrics(version, bpm, breaks)
+            : exactLyrics(version, bpm, breaks)
     return result && result.length <= 100000 ? result : null
 }
 
-function exactLyrics({ timeline, end }: Timeline, bpm: number): string | null {
+function exactLyrics(
+    { timeline, end }: Timeline,
+    bpm: number,
+    breaks: ReadonlySet<number>,
+): string | null {
     const lines: string[] = []
     const maxLineMs = Math.floor((1000 * 60000) / bpm)
-    const pause = (ms: number) => lines.push(`[pause seconds=${ms / 1000}]`)
+    const pause = (ms: number) => lines.push(`[pause seconds=${Number((ms / 1000).toFixed(9))}]`)
     const start = timeline[0]!.ms
     if (start > 0 && start < 10) return null
     if (start) pause(start)
@@ -127,6 +157,11 @@ function exactLyrics({ timeline, end }: Timeline, bpm: number): string | null {
             pause(duration)
             continue
         }
+        if (breaks.has(cue.ms) && duration > (4 * 60000) / bpm + 10) {
+            lines.push(lyric(4, cue.text))
+            pause(duration - (4 * 60000) / bpm)
+            continue
+        }
         // Reserve the minimum playable pause before converting the remaining time to beats.
         const pauseMs = duration > maxLineMs ? Math.max(10, duration - maxLineMs) : 0
         const beats = Number((((duration - pauseMs) * bpm) / 60000).toFixed(6))
@@ -135,4 +170,32 @@ function exactLyrics({ timeline, end }: Timeline, bpm: number): string | null {
         if (pauseMs) pause(pauseMs)
     }
     return lines.join('\n')
+}
+
+// Replace just the first generated wait. Always work from the unmodified text
+// so cancelling a nudge restores the original beat code, including its unit.
+export function shiftIntro(lyrics: string, bpm: number, shiftMs: number): string | null {
+    if (!shiftMs) return lyrics
+    const intro = /^\[pause (seconds|beats)=(\d+(?:\.\d+)?)\]\r?\n/.exec(lyrics)
+    const start = intro ? Number(intro[2]) * (intro[1] === 'beats' ? 60000 / bpm : 1000) : 0
+    const ms = Math.round(start + shiftMs)
+    if (!Number.isFinite(ms) || (ms !== 0 && ms < 10) || ms > 86400000) return null
+    const shifted =
+        (ms ? `[pause seconds=${ms / 1000}]\n` : '') + lyrics.slice(intro?.[0].length ?? 0)
+    return shifted.length <= 100000 ? shifted : null
+}
+
+export const clock = (ms: number) => {
+    const seconds = Math.floor(ms / 1000)
+    return (
+        Math.floor(seconds / 60) +
+        ':' +
+        String(seconds % 60).padStart(2, '0') +
+        (ms % 1000
+            ? '.' +
+              String(ms % 1000)
+                  .padStart(3, '0')
+                  .replace(/0+$/, '')
+            : '')
+    )
 }

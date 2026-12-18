@@ -33,11 +33,16 @@ Choose **New song**, enter a title, artist and lyrics. Each written line is one 
 ### Import synced lyrics
 
 1. In a blank **New song**, open **Import from YouTube Music** and paste the track’s YouTube Music share link. The LyricFlow server sends the video ID to YouTube and the title and artist to LRCLIB. For synced tracks, it also searches Deezer by artist and title and sends matching recording codes (ISRCs) to ReccoBeats to look up the tempo.
-2. Compare the recording’s album, length and opening lines with your track. Different releases can have different timing. If there is no synced match, try the album track or enter the lyrics manually.
-3. Check **Reference BPM** after choosing a recording. LyricFlow fills in the ReccoBeats estimate rounded to the nearest whole BPM. If no reliable match is available, the field shows the default of 120 BPM. If the tempo service is unavailable, choose **Restart song lookup** to refresh the list and reset the selection, or continue with the current lyrics. Switching recordings resets the BPM. Later changes to **Song BPM** change the speed of the timed lines.
+2. Open **Compare original LRCLIB timings** to compare albums, track lengths, the first vocal timestamp, line counts and explicit pauses. Select a recording to see the opening lyrics. If there is no synced match, try the album track or enter the lyrics manually.
+3. Lyrics appear while the tempo lookup runs. Check **Reference BPM**. You can enter a tempo immediately and LyricFlow remembers it for that recording while you compare versions. A late estimate leaves your entry intact. The default is 120 BPM when no reliable match is available. If the service fails, **Retry tempo lookup** keeps the lyrics and selection.
 4. To check the tempo manually, choose **Copy artist and title**, then **Look up BPM on SongBPM**. Paste the text into the search field in the new tab. Match the track duration, then enter the BPM in **Reference BPM** before importing.
 5. Under **Line timing**, the default **Whole beats** aligns lines and pauses with the metronome. Each timestamp can move by up to half a beat. Changing the reference BPM recalculates those positions. Choose **Exact timestamps** to preserve the original timing using fractional beats, especially if two lines would start on the same beat.
-6. Choose **Use in private draft**, review the lyrics and choose **Save song**. You can now use the prompter offline. Start it at the same time as your external audio player. The import turns the count-in off.
+6. Check **Possible instrumental breaks** for long lines without an explicit silence marker. Select a line to give it four beats and turn the remaining time into a pause. The next line keeps its position. Inspect **Preview lyric codes** before applying.
+7. Choose **Use in private draft**, review the lyrics and choose **Save song**. You can now use the prompter offline. Start it at the same time as your external audio player. The import turns the count-in off.
+
+**Adjust intro** moves all lyrics earlier or later in 50 or 500 ms steps. It works in the preview and while reading a private YouTube Music song in BPM mode. The middle button resets your adjustment for this session. The prompter saves changes to the opening pause immediately. A fine adjustment writes the wait in seconds, so it stays fixed if the tempo changes. You can only advance lyrics as far as the start of the track.
+
+New imports keep the selected LRCLIB source privately, including offline. Changing **Song BPM** alone changes playback speed. To realign the lyrics with the recording at a new BPM, open **Timing → Original LRCLIB timings**, choose your line timing, preview the codes and choose **Rebuild lyrics and timing**. You can also restore the original timestamps at the import BPM. Both actions ask before replacing edited text and pauses. Older songs without a saved source need a fresh import to use this feature.
 
 ### Music links and timing
 

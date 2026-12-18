@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Services\RecordingTempo;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -74,6 +76,17 @@ class SongImportController extends Controller
             }
         }
 
+        // Older PWA clients still expect a single response with tempo suggestions.
+        if ($versions && $request->boolean('deferTempo')) {
+            $recordings = array_map(fn ($v) => ['album' => $v['album'], 'duration' => $v['duration']], $versions);
+            $tempoToken = Crypt::encryptString(json_encode([
+                'purpose' => 'import-tempo', 'expires' => now()->addMinutes(30)->timestamp,
+                'title' => $title, 'artist' => $artist, 'versions' => $recordings,
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+
+            return response()->json(compact('title', 'artist', 'versions', 'tempoToken'));
+        }
+
         $tempos = $tempo->lookup($title, $artist, $versions);
         if ($tempos === null) {
             return response()->json(compact('title', 'artist', 'versions') + ['tempoUnavailable' => true]);
@@ -83,5 +96,19 @@ class SongImportController extends Controller
         }
 
         return response()->json(compact('title', 'artist', 'versions'));
+    }
+
+    /** Only query the providers for public metadata issued by this importer. */
+    public function tempo(Request $request, RecordingTempo $tempo): JsonResponse
+    {
+        $token = $request->validate(['token' => ['required', 'string', 'max:65536']])['token'];
+        try {
+            $data = json_decode(Crypt::decryptString($token), true);
+        } catch (DecryptException) {
+            $data = null;
+        }
+        abort_unless(($data['purpose'] ?? null) === 'import-tempo' && $data['expires'] > now()->timestamp, 422);
+
+        return response()->json(['tempos' => $tempo->lookup($data['title'], $data['artist'], $data['versions'])]);
     }
 }

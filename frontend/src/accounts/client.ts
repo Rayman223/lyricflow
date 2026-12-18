@@ -78,7 +78,7 @@ export async function accountRequest<
         cache: 'no-store',
         signal:
             (path === '/api/sync' ||
-                path === '/api/import/youtube-music' ||
+                path.startsWith('/api/import/') ||
                 path.startsWith('/api/community/')) &&
             typeof AbortSignal.timeout === 'function'
                 ? AbortSignal.timeout(path === '/api/import/youtube-music' ? 20000 : 15000)

@@ -4,7 +4,8 @@ import type { SharingEntry } from '../community/model'
 import { sharingEnabled } from '../community/model'
 import SharingStatus from './SharingStatus.vue'
 import type { Song } from '../domain/song'
-import type { ImportedSong } from '../domain/syncedLyrics'
+import TimingPreview from './ImportTiming.vue'
+import { readLrc, timedLyrics, type ImportedSong } from '../domain/syncedLyrics'
 import {
     musicServices,
     validMusicLinks,
@@ -85,12 +86,33 @@ const canImport = computed(() => {
     )
 })
 
-function importSong({ title, artist, lyrics, videoId, bpm }: ImportedSong) {
+const original = computed(
+    () => model.value.importSource && readLrc({ ...model.value.importSource, album: '' }),
+)
+const rebuildMode = ref(model.value.importSource?.timing ?? 'beats')
+const rebuildKey = ref(0)
+function restoreTiming() {
+    const source = model.value.importSource
+    if (!source || !original.value) return
+    const lyrics = timedLyrics(original.value, source.bpm, 'exact')
+    if (!lyrics) {
+        localError.value = t('importTimingError')
+        return
+    }
+    if (!window.confirm(t('confirmRestore'))) return
+    model.value.settings.bpm = source.bpm
+    model.value.lyrics = lyrics
+    rebuildMode.value = 'exact'
+    rebuildKey.value++
+}
+function importSong({ title, artist, lyrics, videoId, bpm, importSource }: ImportedSong) {
     if (!canImport.value || props.busy) return
     // Keep nested arrangements cloneable by the draft and save handlers.
+    rebuildMode.value = importSource.timing
     const song = toRaw(model.value)
     model.value = {
         ...song,
+        importSource,
         title,
         artist,
         lyrics,
@@ -495,6 +517,21 @@ async function insert() {
                 <summary>{{ t('music') }}</summary>
                 <TimingFields :settings="model.settings" />
                 <TapTempo @apply="model.settings.bpm = $event" />
+                <details v-if="original && model.importSource" class="notice">
+                    <summary>{{ t('originalTiming') }}</summary>
+                    <p>{{ t('rebuildHint', { bpm: model.settings.bpm }) }}</p>
+                    <button type="button" @click="restoreTiming">
+                        {{ t('originalBpm', { bpm: model.importSource.bpm }) }}
+                    </button>
+                    <TimingPreview
+                        :key="rebuildKey"
+                        v-model="rebuildMode"
+                        :version="original"
+                        :bpm="model.settings.bpm"
+                        rebuild
+                        @apply="model.lyrics = $event"
+                    />
+                </details>
             </details>
             <p v-if="localError || saveError" class="notice error" role="alert">
                 {{ localError || saveError }}

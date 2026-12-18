@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readLrc, timedLyrics } from './syncedLyrics'
+import { possibleBreaks, readLrc, shiftIntro, timedLyrics } from './syncedLyrics'
 import { parseLyrics } from './parser'
 import { Transport } from './transport'
 import { defaults } from './song'
@@ -134,5 +134,55 @@ describe('synced lyric import', () => {
         expect(player.state).toBe('playing')
         player.tick(ms + 0.1)
         expect(player.state).toBe('ended')
+    })
+})
+
+describe('intro and instrumental adjustments', () => {
+    it('offers only long unmarked intervals and keeps the following vocal aligned', () => {
+        const version = read('[00:01] First\n[00:11.05] Second\n[00:21]\n[00:24] Last', 26)!
+        expect(possibleBreaks(version, 116).map((c) => c.ms)).toEqual([1000])
+        for (const timing of ['beats', 'exact'] as const) {
+            const original = parseLyrics(timedLyrics(version, 116, timing)!).items
+            const adjusted = parseLyrics(timedLyrics(version, 116, timing, new Set([1000]))!).items
+            expect(adjusted[1]?.beats).toBe(4)
+            const pause = adjusted[2]?.pause!
+            const seconds = pause.value * (pause.unit === 'seconds' ? 1 : 60 / 116)
+            expect(seconds + (4 * 60) / 116).toBeCloseTo((original[1]!.beats! * 60) / 116, 5)
+            expect(adjusted.slice(3).map((i) => i.text)).toEqual(
+                original.slice(2).map((i) => i.text),
+            )
+        }
+    })
+    it('adjusts just the intro and prevents negative or unplayable waits', () => {
+        const text = '[line beats=4] First\n[pause beats=4]'
+        const song = '[pause beats=36]\n' + text
+        expect(shiftIntro(song, 116, 50)).toBe('[pause seconds=18.671]\n' + text)
+        expect(shiftIntro(song, 116, 0)).toBe(song)
+        expect(shiftIntro(text, 116, -50)).toBeNull()
+        expect(shiftIntro(text, 116, 50)).toBe('[pause seconds=0.05]\n' + text)
+        expect(shiftIntro('[pause seconds=0.5]\n' + text, 116, -500)).toBe(text)
+        expect(shiftIntro('[pause seconds=0.505]\n' + text, 116, -500)).toBeNull()
+    })
+    it('realigns across boundaries during playback and pause without resetting the metronome', () => {
+        const song = '[pause beats=2]\n[line beats=4] First\n[line beats=4] Last'
+        const original = parseLyrics(song).items
+        const shifted = parseLyrics(shiftIntro(song, 120, 500)!).items
+        const player = new Transport(original, { ...defaults, countIn: 0 })
+        player.start(0)
+        player.tick(1100)
+        expect(player.item?.text).toBe('First')
+        player.replaceIntro(shifted, 1100)
+        expect(player.item?.kind).toBe('pause')
+        expect(player.remaining).toBeCloseTo(0.4)
+        expect(player.metronomeBeat).toBe(3)
+        player.pause(1200)
+        player.replaceIntro(original, 3000)
+        expect(player.state).toBe('paused')
+        expect(player.item?.text).toBe('First')
+        expect(player.remaining).toBeCloseTo(3.6)
+        player.start(4000)
+        player.tick(5800)
+        expect(player.item?.text).toBe('Last')
+        expect(player.metronomeBeat).toBe(3)
     })
 })

@@ -256,3 +256,23 @@ describe('local library transactions', () => {
         db.close()
     })
 })
+
+it('retains the private original without overwriting a different draft or newer lyrics', async () => {
+    const db = new Library(await openLibrary(crypto.randomUUID()))
+    const song = {
+        ...newSong(),
+        lyrics: 'First',
+        importSource: { lyrics: '[00:00] First', duration: 30, bpm: 116, timing: 'beats' as const },
+    }
+    await db.save(song)
+    await db.saveDraft({ ...song, lyrics: 'Edited in another tab' })
+    const change = { before: song.lyrics, after: '[pause seconds=0.5]\nFirst' }
+    expect(await db.updateReaderSettings(song.id, {}, change)).toBe(true)
+    expect(await db.updateReaderSettings(song.id, {}, change)).toBe(false)
+    expect((await db.list())[0]).toMatchObject({
+        lyrics: change.after,
+        importSource: song.importSource,
+    })
+    expect((await db.drafts())[0]?.lyrics).toBe('Edited in another tab')
+    db.close()
+})

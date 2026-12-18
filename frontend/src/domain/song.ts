@@ -1,3 +1,4 @@
+import type { ImportSource } from './syncedLyrics'
 import type { Arrangement } from './score'
 import type { MusicLinks } from './musicLinks'
 
@@ -26,6 +27,7 @@ export interface Song {
     settings: SongSettings
     updatedAt: string
     source?: SongSource
+    importSource?: ImportSource
 }
 
 export interface SharedContent {

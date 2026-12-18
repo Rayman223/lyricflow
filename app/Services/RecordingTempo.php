@@ -53,14 +53,20 @@ class RecordingTempo
             $code = $row['isrc'] ?? null;
             $tempo = $row['tempo'] ?? null;
             if (is_string($code) && is_numeric($tempo) && $tempo >= 1 && $tempo <= 1000) {
-                $tempos[$code][(int) round($tempo)] = true;
+                $tempos[$code][] = (float) $tempo;
             }
         }
         $result = [];
         foreach ($codes as $index => $code) {
-            if (isset($tempos[$code]) && count($tempos[$code]) === 1) {
-                $result[$index] = array_key_first($tempos[$code]);
+            $values = $tempos[$code] ?? [];
+            // Compare raw estimates first, including across rounding boundaries.
+            if (! $values || max($values) - min($values) > 1) {
+                continue;
             }
+            sort($values, SORT_NUMERIC);
+            $n = count($values);
+            $median = ($values[intdiv($n - 1, 2)] + $values[intdiv($n, 2)]) / 2;
+            $result[$index] = (int) round($median);
         }
 
         return $result;

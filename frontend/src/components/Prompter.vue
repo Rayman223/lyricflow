@@ -1,15 +1,27 @@
 <script setup lang="ts">
+import IntroShift from './IntroShift.vue'
+import { shiftIntro } from '../domain/syncedLyrics'
 import MusicLinks from './MusicLinks.vue'
 import LineCountdown from './LineCountdown.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import type { Song, ReaderSettings } from '../domain/song'
 import { parseLyrics } from '../domain/parser'
 import { Transport } from '../domain/transport'
 import { t } from '../i18n/en'
 
-const props = defineProps<{ song: Song; theme: string }>()
-const emit = defineEmits<{ close: []; settings: [settings: ReaderSettings]; theme: [] }>()
-const parsed = parseLyrics(props.song.lyrics)
+const props = defineProps<{ song: Song; theme: string; adjustable?: boolean }>()
+const emit = defineEmits<{
+    close: []
+    settings: [settings: ReaderSettings, intro?: { before: string; after: string }]
+    theme: []
+}>()
+const parsed = shallowReactive(parseLyrics(props.song.lyrics))
+const canShift =
+    props.adjustable &&
+    (props.song.importSource || props.song.musicLinks?.youtubeMusic) &&
+    props.song.settings.speedMode === 'bpm'
+const introShift = ref(0)
+const introBase = ref(props.song.lyrics)
 const engine = new Transport(parsed.items, { ...props.song.settings })
 const countdown = ref(engine.lineCountdown)
 const countdownShift = ref(0)
@@ -402,11 +414,27 @@ function visibilityChanged() {
     if (document.visibilityState === 'hidden') background()
     else void requestWake()
 }
+async function adjustIntro(ms: number) {
+    const after = shiftIntro(introBase.value, engine.settings.bpm, ms)
+    if (!after) return
+    const next = parseLyrics(after)
+    if (next.errors.length) return
+    introShift.value = ms
+    engine.replaceIntro(next.items, performance.now())
+    parsed.items = next.items
+    emit('settings', {}, { before: props.song.lyrics, after })
+    sync()
+    await nextTick()
+    measure()
+    recenter()
+}
 function changeBpm() {
     if (!Number.isFinite(songBpm.value) || songBpm.value < 1 || songBpm.value > 1000) {
         songBpm.value = engine.settings.bpm
         return
     }
+    introBase.value = props.song.lyrics
+    introShift.value = 0
     engine.setBpm(songBpm.value, performance.now())
     sync()
     emit('settings', { bpm: engine.settings.bpm })
@@ -667,6 +695,15 @@ onBeforeUnmount(() => {
                         @change="changeFont"
                 /></label>
             </div>
+            <details v-if="canShift" v-show="!manual" class="reader-intro">
+                <summary>{{ t('introShift') }} · {{ introShift }} ms</summary>
+                <IntroShift
+                    :model-value="introShift"
+                    :lyrics="introBase"
+                    :bpm="engine.settings.bpm"
+                    @update:model-value="adjustIntro"
+                />
+            </details>
             <p v-show="!manual" class="reader-hint">{{ t('tapHint') }}</p>
             <p v-if="!running && wakeState !== 'idle'" class="wake-status" role="status">
                 {{ t(wakeProblem ?? (wakeState === 'held' ? 'wakeHeld' : 'wakePending')) }}
@@ -677,3 +714,12 @@ onBeforeUnmount(() => {
         </footer>
     </section>
 </template>
+
+<style scoped>
+.reader-intro summary {
+    cursor: pointer;
+    color: var(--accent-ink);
+    padding-top: 0.45rem;
+    font-size: 0.85rem;
+}
+</style>
