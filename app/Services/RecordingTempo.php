@@ -72,6 +72,8 @@ class RecordingTempo
         $albums = [];
         $nearby = [];
         $album = Str::lower(trim($version['album']));
+        $liveTitle = preg_match('/[\[(–—-]\s*live\b/iu', $title);
+        $liveAlbum = preg_match('/\blive\b/u', $album);
         foreach ($tracks as $track) {
             $code = $track['isrc'] ?? null;
             if (! is_string($code) || ! preg_match('/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/D', $code)
@@ -86,22 +88,32 @@ class RecordingTempo
                 continue;
             }
             $trackAlbum = $track['album']['title'] ?? null;
-            $sameAlbum = $album !== '' && is_string($trackAlbum) && Str::lower(trim($trackAlbum)) === $album;
+            $trackAlbum = is_string($trackAlbum) ? Str::lower(trim($trackAlbum)) : '';
+            // Some concert recordings carry the live label only on the album.
+            if (! $liveTitle && $liveAlbum !== preg_match('/\blive\b/u', $trackAlbum)) {
+                continue;
+            }
             if ($difference > 1) {
-                $nearby[$code] = $sameAlbum || ($nearby[$code] ?? false);
+                $nearby[$code] ??= [];
+                if ($trackAlbum !== '') {
+                    $nearby[$code][$trackAlbum] = true;
+                }
 
                 continue;
             }
 
             $matches[$code] = true;
-            if ($sameAlbum) {
+            if ($album !== '' && $trackAlbum === $album) {
                 $albums[$code] = true;
             }
         }
 
-        // LRCLIB and Deezer can differ by two seconds on the same release.
-        if (! $matches && count($nearby) === 1 && reset($nearby)) {
-            return array_key_first($nearby);
+        // A compilation can use a different album name for the same recording.
+        if (! $matches && count($nearby) === 1) {
+            $code = array_key_first($nearby);
+            $releases = $nearby[$code];
+
+            return isset($releases[$album]) || count($releases) >= 2 ? $code : null;
         }
 
         $candidates = $albums ?: $matches;
