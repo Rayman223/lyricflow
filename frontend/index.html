@@ -41,57 +41,104 @@
     </head>
     <body>
         <section id="public-home" class="public-home" aria-labelledby="public-home-title">
+            <header class="public-home-header">
+                <strong class="brand"
+                    ><img src="/icon.svg" width="36" height="36" alt="" />LyricFlow</strong
+                >
+                <a href="#offline">Offline setup</a>
+                <a href="#app">Open app <span aria-hidden="true">→</span></a>
+            </header>
             <div class="public-home-hero">
                 <div>
-                    <p class="public-home-kicker">LyricFlow · Your lyrics, at your tempo</p>
-                    <h1 id="public-home-title">Offline lyrics teleprompter for musicians</h1>
+                    <h1 id="public-home-title">
+                        Offline lyrics teleprompter <span>for musicians</span>
+                    </h1>
                     <p class="public-home-lead">
-                        Keep your lyrics in view while you sing or play. Scroll at the tempo of your
-                        song, or choose a steady scrolling speed. Use LyricFlow on your phone,
-                        tablet or computer, at rehearsal or on stage.
+                        Scroll lyrics at your tempo or set a steady pace. Sing or play along on your
+                        phone, tablet or computer.
                     </p>
                     <div class="public-home-actions">
-                        <a class="public-home-primary" href="#app">Try without an account</a>
-                        <a href="/offline-guide">How to use it offline</a>
+                        <a class="public-home-primary" href="#app"
+                            >Try without an account <span aria-hidden="true">→</span></a
+                        >
+                        <a class="public-home-demo" href="/tempo-demo">
+                            <svg aria-hidden="true" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" />
+                            </svg>
+                            Watch demo
+                        </a>
                     </div>
-                    <p class="public-home-note">
-                        No ads. Guest mode includes up to three songs on this device. The interface
-                        is in English.
-                    </p>
+                    <p class="public-home-note">No ads. Guests can save three songs locally.</p>
                 </div>
-                <div class="public-home-preview" aria-label="Illustration of the lyrics prompter">
+                <div
+                    class="public-home-preview"
+                    role="img"
+                    aria-label="Sample prompter at 120 BPM. The active line is A little more light on the road ahead."
+                >
                     <div class="public-home-preview-top">
-                        <strong>A little more light</strong>
-                        <span>120 BPM · 4/4</span>
+                        <svg viewBox="0 0 48 48" aria-hidden="true">
+                            <rect width="48" height="48" fill="#97dfcf" />
+                            <circle cx="30" cy="19" r="10" fill="#ffdc97" />
+                            <path fill="#359786" d="M0 22 9 18 28 30 48 17V48H0Z" />
+                            <path fill="#16505a" d="M0 35 18 25 36 33 48 27V48H0Z" />
+                            <path fill="#102c3a" d="M0 32 19 39 48 32V48H0Z" />
+                        </svg>
+                        <div><strong>A little more light</strong>LyricFlow sample</div>
+                        <span>120 BPM <span>4/4</span></span>
                     </div>
-                    <p>Verse</p>
+                    <div class="public-home-verse">Verse <span aria-hidden="true"></span></div>
                     <p class="public-home-current">A little more light on the road ahead</p>
                     <p>A little more room for the words unsaid</p>
                     <p>We have all the time we need tonight</p>
-                    <p class="public-home-note">Illustration using LyricFlow's original sample</p>
+                    <svg
+                        class="public-home-wave"
+                        viewBox="0 0 400 48"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                    >
+                        <path
+                            stroke="#68dfcb"
+                            d="M2 21v6m5-9v12m5-16v20m5-15v10m5-13v16m5-23v30m5-35v40m5-31v22m5-14v6m5-12v18m5-22v26m5-21v16m5-14v12m5-10v8m5-13v18m5-28v38m5-39v40m5-30v20m5-16v12m5-14v16m5-20v24m5-17v10m5-8v6m5-10v14m5-20v26m5-31v36m5-33v30m5-24v18m5-14v10m5-8v6m5-11v16m5-14v12"
+                        />
+                        <path
+                            stroke="#55747b"
+                            d="M157 18v12m5-17v22m5-28v34m5-27v20m5-15v10m5-8v6m5-10v14m5-16v18m5-22v26m5-32v38m5-35v32m5-24v16m5-11v6m5-9v12m5-17v22m5-19v16m5-12v8m5-10v12m5-17v22m5-26v30m5-24v18m5-13v8m5-7v6m5-10v14m5-20v26m5-31v36m5-30v24m5-20v16m5-13v10m5-12v14m5-20v26m5-33v40m5-36v32m5-26v20m5-15v10m5-8v6m5-12v18m5-23v28m5-25v22m5-16v10m5-8v6m5-7v8m5-14v20m5-24v28m5-22v16m5-14v12m5-10v8m5-7v6"
+                        />
+                        <path stroke="#fff" d="M152 2v44" />
+                    </svg>
                 </div>
             </div>
-
             <div class="public-home-features">
                 <article>
-                    <h2>Scroll in time with your music</h2>
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M3 19 9 3h6l6 16v2H3Zm0 0h18M10 19l9-15M8 9h6" />
+                    </svg>
+                    <h2>Follow the beat</h2>
                     <p>
-                        Set your BPM, beats per bar and bars per line. Choose line-by-line or
-                        continuous movement, add timed pauses and use tap tempo to measure the beat.
+                        Tap out your tempo, set bars per line and add timed pauses. Scroll
+                        continuously or line by line.
                     </p>
                 </article>
                 <article>
-                    <h2>Read lyrics on a phone or tablet</h2>
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <rect x="5" y="2" width="14" height="20" rx="3" />
+                        <path d="M9 7h6M9 11h4m-2 7h2" />
+                    </svg>
+                    <h2>Read from the stage</h2>
                     <p>
-                        Adjust text size, switch between light and dark themes, and start, pause or
-                        resume at any line. LyricFlow requests a screen wake lock when supported.
+                        Adjust text size, switch between light and dark themes and resume from any
+                        line.
                     </p>
                 </article>
                 <article>
-                    <h2>Keep your songs available offline</h2>
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" />
+                    </svg>
+                    <h2>Rehearse offline</h2>
                     <p>
-                        Songs and drafts are stored on your device. Optional accounts, when enabled,
-                        provide private synchronization and access to the community.
+                        Keep songs and drafts on your device. Optional accounts let you sync
+                        privately and share with the community.
                     </p>
                 </article>
             </div>
@@ -116,7 +163,7 @@
                 </article>
             </div>
             <p class="public-home-links">
-                <a href="#app">Open LyricFlow</a>
+                <a href="#app">Go to your library</a>
                 <a href="https://github.com/Rayman223/lyricflow/blob/main/docs/USER_GUIDE.md">
                     Read the user guide
                 </a>

@@ -180,3 +180,26 @@ test('the service worker leaves sitemap and robots navigations to the server', a
     expect(robots?.headers()['content-type']).toContain('text/plain')
     expect(await robots?.text()).toContain('Sitemap: https://lyricflow.duckdns.org/sitemap.xml')
 })
+
+test('keeps long song metadata within a narrow library in both themes', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.goto('/')
+    const viewportWidth = () => page.evaluate(() => document.documentElement.scrollWidth)
+    expect(await viewportWidth()).toBe(320)
+    await page.getByRole('link', { name: 'Try without an account' }).click()
+    await page.getByRole('button', { name: 'New song' }).click()
+    const artist = 'Artist'.repeat(16)
+    await page.getByLabel('Title', { exact: true }).fill('Rehearsal')
+    await page.getByLabel('Artist', { exact: true }).fill(artist)
+    await page.getByLabel('Lyrics', { exact: true }).fill('One more line')
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await expect(page.getByText(artist, { exact: true })).toBeVisible()
+    for (const theme of ['dark', 'light']) {
+        await page.getByRole('button', { name: 'Switch to ' + theme + ' mode' }).click()
+        expect(await viewportWidth()).toBe(320)
+        const artistFits = await page
+            .getByText(artist, { exact: true })
+            .evaluate((element) => element.scrollWidth <= element.clientWidth)
+        expect(artistFits).toBe(true)
+    }
+})
