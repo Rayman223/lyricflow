@@ -228,6 +228,15 @@ textarea::placeholder {
     padding: 16px 0;
     border-bottom: 1px solid var(--border);
 }
+.app-header .support-nav {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-left: auto;
+}
+.support-nav + .header-actions {
+    margin-left: 0;
+}
 .header-actions {
     display: flex;
     gap: 1rem;
@@ -370,19 +379,22 @@ textarea::placeholder {
 @media (min-width: 42rem) {
     .song-card:has(.song-open + .song-actions) {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 1rem;
         padding-block: 1rem;
     }
     .song-card .song-open {
+        flex: 1 1 16rem;
         min-width: 0;
     }
     .song-open + .song-actions {
-        flex-shrink: 0;
+        margin-left: auto;
     }
 }
 .song-open {
     display: flex;
+    flex-wrap: wrap;
     width: 100%;
     padding: 0;
     text-align: left;
@@ -402,7 +414,7 @@ textarea::placeholder {
     flex-shrink: 0;
 }
 .song-text {
-    flex: 1;
+    flex: 1 1 6rem;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -418,9 +430,9 @@ textarea::placeholder {
     margin-top: 3px;
 }
 .song-tempo {
+    margin-left: auto;
     font-size: 0.9rem;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
 }
 .song-tempo small {
     color: var(--muted);
@@ -1032,35 +1044,20 @@ button.remove-library {
     .app-header {
         padding-block: 0.75rem;
     }
-    .app-header:has(.support-nav) {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto auto;
-    }
-    .header-actions:has(.support-nav) {
-        display: contents;
-    }
-    .app-header .brand {
-        grid-column: span 2;
-        justify-self: start;
-    }
-    .app-header .support-nav {
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        justify-self: end;
+    .support-nav + .header-actions {
+        flex-basis: 100%;
+        gap: 0.5rem;
     }
     .connectivity {
         font-size: 0.7rem;
     }
-    .app-header .theme-toggle {
-        grid-column: 3;
-        justify-self: end;
-    }
     .account-button {
-        justify-self: start;
-        max-width: min(100%, 180px);
-        font-size: 0.9rem;
+        flex: 1 1 6rem;
+        max-width: 180px;
+        margin-right: auto;
         padding-inline: 0.5rem;
+        font-size: 0.9rem;
+        text-align: left;
     }
     .profile-controls label {
         font-size: 0.8rem;

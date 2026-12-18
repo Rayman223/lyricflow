@@ -1219,10 +1219,10 @@ onBeforeUnmount(() => {
             <a href="/" class="brand" @click.prevent="back"
                 ><img src="/icon.svg" width="36" height="36" alt="" />LyricFlow</a
             >
+            <a v-if="screen === 'library'" class="support-nav" href="/support">{{
+                t('support')
+            }}</a>
             <div class="header-actions">
-                <a v-if="screen === 'library'" class="support-nav" href="/support">{{
-                    t('support')
-                }}</a>
                 <button
                     v-if="screen === 'library' && accountSession?.enabled"
                     class="quiet account-button"

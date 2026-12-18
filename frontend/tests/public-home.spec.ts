@@ -232,3 +232,48 @@ test('the preview and browser color follow the library theme across reloads', as
     expect(await colors()).toEqual(light)
     await expect(browserColor).toHaveAttribute('content', lightBar!)
 })
+
+test('keeps library controls and song metadata separate with enlarged text', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Try a sample' }).click()
+    await page.getByLabel('Song BPM', { exact: true }).fill('1000')
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    for (const selector of [
+        '.app-header .brand',
+        '.app-header .support-nav',
+        '.account-button',
+        '.song-text',
+        '.song-tempo',
+    ]) {
+        const control = page.locator(selector)
+        await expect(control).toBeVisible()
+        expect(await control.evaluate((e) => e.scrollWidth <= e.clientWidth), selector).toBe(true)
+    }
+    const brand = await page.locator('.app-header .brand').boundingBox()
+    const support = await page.locator('.app-header .support-nav').boundingBox()
+    expect(brand!.x + brand!.width <= support!.x || brand!.y + brand!.height <= support!.y).toBe(
+        true,
+    )
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible()
+})
+
+for (const path of ['/', '/support']) {
+    test(`uses the saved dark browser color before Vue starts at ${path}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: 'light' })
+        await page.addInitScript(() => localStorage.setItem('lyricflow.theme', 'dark'))
+        await page.route('**/assets/*.js', (route) => route.abort())
+        await page.goto(path)
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+        const background = await page.evaluate(() =>
+            getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+        )
+        await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+            'content',
+            background,
+        )
+    })
+}

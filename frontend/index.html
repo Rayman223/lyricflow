@@ -37,6 +37,8 @@
             } catch {
                 document.documentElement.dataset.theme = 'light'
             }
+            if (document.documentElement.dataset.theme === 'dark')
+                document.querySelector('meta[name="theme-color"]').content = '#101a20'
         </script>
     </head>
     <body>
