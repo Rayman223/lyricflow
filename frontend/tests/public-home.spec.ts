@@ -203,3 +203,32 @@ test('keeps long song metadata within a narrow library in both themes', async ({
         expect(artistFits).toBe(true)
     }
 })
+
+test('the preview and browser color follow the library theme across reloads', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto('/')
+    const preview = page.locator('.public-home-preview')
+    const browserColor = page.locator('meta[name="theme-color"]')
+    const colors = () =>
+        preview.evaluate((panel) => ({
+            surface: getComputedStyle(panel).backgroundColor,
+            text: getComputedStyle(panel).color,
+            line: getComputedStyle(panel.querySelector('.public-home-current')!).backgroundColor,
+            wave: getComputedStyle(panel.querySelector('.public-home-wave path')!).stroke,
+        }))
+    await page.getByRole('button', { name: 'Switch to light mode' }).waitFor()
+    const dark = await colors()
+    const darkBar = await browserColor.getAttribute('content')
+    await page.getByRole('button', { name: 'Switch to light mode' }).click()
+    const light = await colors()
+    expect(light.surface).not.toBe(dark.surface)
+    expect(light.text).not.toBe(dark.text)
+    expect(light.line).not.toBe(dark.line)
+    expect(light.wave).not.toBe(dark.wave)
+    const lightBar = await browserColor.getAttribute('content')
+    expect(lightBar).not.toBe(darkBar)
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible()
+    expect(await colors()).toEqual(light)
+    await expect(browserColor).toHaveAttribute('content', lightBar!)
+})

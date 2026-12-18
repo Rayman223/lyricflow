@@ -423,6 +423,15 @@ let accountWrites: Promise<void> = Promise.resolve()
 const editing = ref<Song>(),
     reading = ref<Song>()
 const theme = ref(document.documentElement.dataset.theme || 'light')
+watch(
+    theme,
+    () => {
+        const bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+        if (bar)
+            bar.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+    },
+    { immediate: true, flush: 'post' },
+)
 const error = ref(''),
     ready = ref(false),
     saveError = ref('')
