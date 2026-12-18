@@ -82,6 +82,8 @@ export const en = {
     importBpm: 'Reference BPM',
     importBpmFound: 'ReccoBeats estimates {bpm} BPM for this recording.',
     importBpmMissing: 'No matching tempo found. The default is 120 BPM.',
+    importBpmUnavailable: 'Tempo lookup is unavailable. You can still import the lyrics.',
+    importRetryLookup: 'Restart song lookup',
     importBpmHint:
         'Adjust the BPM here to keep the timestamps. Changing it after import changes playback speed.',
     importApply: 'Use in private draft',

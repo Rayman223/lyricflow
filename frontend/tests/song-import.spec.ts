@@ -61,6 +61,29 @@ test('previews versions, applies only on request, and saves an offline private s
     await expect(page.getByText('Import from YouTube Music')).toHaveCount(0)
 })
 
+test('distinguishes a tempo outage from a missing match and retries the lookup', async ({
+    page,
+}) => {
+    let attempts = 0
+    await page.route(endpoint, (route) =>
+        route.fulfill({
+            json: attempts++
+                ? result
+                : { ...result, versions: [result.versions[1]], tempoUnavailable: true },
+        }),
+    )
+    const input = await open(page)
+    await input.fill(link)
+    await expect(page.getByText(/Tempo lookup is unavailable/)).toBeVisible()
+    await expect(page.getByText(/No matching tempo found/)).toHaveCount(0)
+    await expect(page.getByLabel('Reference BPM')).toHaveValue('120')
+    await expect(page.getByRole('button', { name: 'Use in private draft' })).toBeEnabled()
+    const retry = page.getByRole('button', { name: 'Restart song lookup' })
+    await retry.click()
+    await expect(page.getByLabel('Reference BPM')).toHaveValue('164')
+    await expect(retry).toHaveCount(0)
+})
+
 test('rejects invalid URLs, recovers from failures, and leaves manual edits alone', async ({
     page,
 }) => {
@@ -96,9 +119,12 @@ test('preserves an existing arrangement when importing into an untitled draft', 
     await input.fill(link)
     await page.getByRole('button', { name: 'Use in private draft' }).click()
     await page.getByRole('button', { name: 'Back to library' }).click()
+    // The library appears after the pending IndexedDB draft write completes.
+    await expect(page.locator('.draft-card strong')).toHaveText(result.title)
     await page.reload()
     await page.getByRole('button', { name: 'Continue editing', exact: true }).click()
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue(result.title)
+    await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('164')
     await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(/First take only/)
     await expect(page.locator('.score-list-row')).toContainText('Intro study')
     await page.getByRole('button', { name: 'Save song', exact: true }).click()

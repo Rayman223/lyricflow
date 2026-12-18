@@ -35,6 +35,30 @@ class RecordingTempoTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_small_duration_discrepancy_requires_the_same_album_and_a_unique_recording(): void
+    {
+        Http::fake([
+            'api.deezer.com/*' => Http::response(['data' => [
+                ['duration' => 333] + self::TRACK,
+            ]]),
+            'api.reccobeats.com/*' => Http::response(['content' => [
+                ['isrc' => 'FRABC2200001', 'tempo' => 164.213],
+            ]]),
+        ]);
+
+        $tempos = (new RecordingTempo)->lookup('Signal', 'Band', [
+            ['album' => 'Studio', 'duration' => 333],
+            ['album' => 'Studio', 'duration' => 331],
+            ['album' => ' studio ', 'duration' => 335],
+            ['album' => 'Live', 'duration' => 331],
+            ['album' => '', 'duration' => 331],
+            ['album' => 'Studio', 'duration' => 330.99],
+        ]);
+
+        $this->assertSame([164, 164, 164], $tempos);
+        Http::assertSentCount(2);
+    }
+
     public function test_no_tempo_request_for_unrelated_or_invalid_tracks(): void
     {
         Http::fake(['api.deezer.com/*' => Http::response(['data' => [

@@ -8,8 +8,8 @@ use Illuminate\Support\Str;
 
 class RecordingTempo
 {
-    /** Return optional reference tempos keyed by the LRCLIB version index. */
-    public function lookup(string $title, string $artist, array $versions): array
+    /** Tempos by LRCLIB index, or null when a provider was unavailable. */
+    public function lookup(string $title, string $artist, array $versions): ?array
     {
         if (! $versions) {
             return [];
@@ -22,7 +22,7 @@ class RecordingTempo
             $search = $client->get('https://api.deezer.com/search', ['q' => $artist.' '.$title]);
             $tracks = $search->json('data');
             if (! $search->ok() || ! is_array($tracks)) {
-                return [];
+                return null;
             }
 
             $codes = [];
@@ -42,10 +42,10 @@ class RecordingTempo
             ]);
             $rows = $features->json('content');
             if (! $features->ok() || ! is_array($rows)) {
-                return [];
+                return null;
             }
         } catch (ConnectionException) {
-            return [];
+            return null;
         }
 
         $tempos = [];
@@ -70,20 +70,38 @@ class RecordingTempo
     {
         $matches = [];
         $albums = [];
+        $nearby = [];
+        $album = Str::lower(trim($version['album']));
         foreach ($tracks as $track) {
             $code = $track['isrc'] ?? null;
             if (! is_string($code) || ! preg_match('/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/D', $code)
                 || ! is_string($track['title'] ?? null) || Str::lower(trim($track['title'])) !== Str::lower($title)
                 || ! is_string($track['artist']['name'] ?? null) || Str::lower(trim($track['artist']['name'])) !== Str::lower($artist)
-                || ! is_numeric($track['duration'] ?? null) || abs($track['duration'] - $version['duration']) > 1) {
+                || ! is_numeric($track['duration'] ?? null)) {
+                continue;
+            }
+
+            $difference = abs($track['duration'] - $version['duration']);
+            if ($difference > 2) {
+                continue;
+            }
+            $trackAlbum = $track['album']['title'] ?? null;
+            $sameAlbum = $album !== '' && is_string($trackAlbum) && Str::lower(trim($trackAlbum)) === $album;
+            if ($difference > 1) {
+                $nearby[$code] = $sameAlbum || ($nearby[$code] ?? false);
+
                 continue;
             }
 
             $matches[$code] = true;
-            $album = $track['album']['title'] ?? null;
-            if (is_string($album) && $version['album'] !== '' && Str::lower(trim($album)) === Str::lower(trim($version['album']))) {
+            if ($sameAlbum) {
                 $albums[$code] = true;
             }
+        }
+
+        // LRCLIB and Deezer can differ by two seconds on the same release.
+        if (! $matches && count($nearby) === 1 && reset($nearby)) {
+            return array_key_first($nearby);
         }
 
         $candidates = $albums ?: $matches;

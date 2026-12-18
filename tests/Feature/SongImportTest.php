@@ -90,6 +90,7 @@ class SongImportTest extends TestCase
         ]);
         for ($i = 0; $i < 2; $i++) {
             $this->postJson(self::PATH, self::VIDEO)->assertOk()
+                ->assertJsonPath('tempoUnavailable', true)
                 ->assertJsonPath('versions.0.lyrics', '[00:00] Test')->assertJsonMissingPath('versions.0.bpm');
         }
     }

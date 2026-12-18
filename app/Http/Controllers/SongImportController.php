@@ -74,7 +74,11 @@ class SongImportController extends Controller
             }
         }
 
-        foreach ($tempo->lookup($title, $artist, $versions) as $index => $bpm) {
+        $tempos = $tempo->lookup($title, $artist, $versions);
+        if ($tempos === null) {
+            return response()->json(compact('title', 'artist', 'versions') + ['tempoUnavailable' => true]);
+        }
+        foreach ($tempos as $index => $bpm) {
             $versions[$index]['bpm'] = $bpm;
         }
 

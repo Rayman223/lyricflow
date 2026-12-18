@@ -12,10 +12,11 @@ import {
 } from '../domain/syncedLyrics'
 import { t } from '../i18n/en'
 
-interface Lookup {
+interface Lookup<T = LyricsVersion> {
     title: string
     artist: string
-    versions: LyricsVersion[]
+    versions: T[]
+    tempoUnavailable?: boolean
 }
 const emit = defineEmits<{
     apply: [data: ImportedSong]
@@ -26,7 +27,7 @@ const videoId = computed(() =>
         ? new URL(link.value.trim()).searchParams.get('v')!
         : '',
 )
-const result = ref<{ title: string; artist: string; versions: Timeline[] }>()
+const result = ref<Lookup<Timeline>>()
 const index = ref(0)
 const bpm = ref(defaults.bpm)
 const version = computed(() => result.value?.versions[index.value])
@@ -64,7 +65,7 @@ watch([videoId, retry], ([id], _, onCleanup) => {
             const data = await accountRequest<Lookup>('/api/import/youtube-music', { videoId: id })
             if (!current) return
             const versions = data.versions.map(readLrc).filter((v) => v !== null)
-            result.value = { title: data.title, artist: data.artist, versions }
+            result.value = { ...data, versions }
             if (!versions.length)
                 error.value = t(data.versions.length ? 'importTimingError' : 'importMissing')
         } catch (e) {
@@ -147,11 +148,18 @@ function apply() {
                 <input v-model.number="bpm" type="number" min="1" max="1000" step="1" />
             </label>
             <p aria-live="polite">
-                {{
-                    version.bpm ? t('importBpmFound', { bpm: version.bpm }) : t('importBpmMissing')
-                }}
+                <template v-if="version.bpm">{{
+                    t('importBpmFound', { bpm: version.bpm })
+                }}</template>
+                <template v-else-if="result.tempoUnavailable">{{
+                    t('importBpmUnavailable')
+                }}</template>
+                <template v-else>{{ t('importBpmMissing') }}</template>
                 {{ t('importBpmHint') }}
             </p>
+            <button v-if="result.tempoUnavailable" type="button" @click="retry++">
+                {{ t('importRetryLookup') }}
+            </button>
             <p v-if="!lyrics" role="alert">{{ t('importTimingError') }}</p>
             <button type="button" class="primary" :disabled="!lyrics" @click="apply">
                 {{ t('importApply') }}
