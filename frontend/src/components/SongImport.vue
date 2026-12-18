@@ -4,8 +4,10 @@ import { accountRequest, AccountError } from '../accounts/client'
 import { validMusicLink } from '../domain/musicLinks'
 import { defaults } from '../domain/song'
 import {
+    nearestBeat,
     readLrc,
     timedLyrics,
+    type ImportTiming,
     type LyricsVersion,
     type Timeline,
     type ImportedSong,
@@ -30,11 +32,18 @@ const videoId = computed(() =>
 const result = ref<Lookup<Timeline>>()
 const index = ref(0)
 const bpm = ref(defaults.bpm)
+const timing = ref<ImportTiming>('beats')
 const version = computed(() => result.value?.versions[index.value])
 watch(version, (recording) => {
     bpm.value = recording?.bpm ?? defaults.bpm
 })
-const lyrics = computed(() => version.value && timedLyrics(version.value, bpm.value))
+const lyrics = computed(() => version.value && timedLyrics(version.value, bpm.value, timing.value))
+const firstLineMs = computed(() => {
+    const start = version.value?.vocals[0]?.ms ?? 0
+    return timing.value === 'beats' && lyrics.value
+        ? Math.round((nearestBeat(start, bpm.value) * 60000) / bpm.value)
+        : start
+})
 const retry = ref(0)
 const loading = ref(false)
 const error = ref('')
@@ -151,7 +160,7 @@ function apply() {
                 {{
                     t('importSummary', {
                         count: version.vocals.length,
-                        start: clock(version.vocals[0]!.ms),
+                        start: clock(firstLineMs),
                     })
                 }}
             </p>
@@ -170,7 +179,6 @@ function apply() {
                     t('importBpmUnavailable')
                 }}</template>
                 <template v-else>{{ t('importBpmMissing') }}</template>
-                {{ t('importBpmHint') }}
             </p>
         </template>
         <div v-if="result" class="bpm-search">
@@ -192,7 +200,21 @@ function apply() {
             <button v-if="result.tempoUnavailable" type="button" @click="retry++">
                 {{ t('importRetryLookup') }}
             </button>
-            <p v-if="!lyrics" role="alert">{{ t('importTimingError') }}</p>
+            <label>
+                {{ t('importTiming') }}
+                <select v-model="timing">
+                    <option value="beats">{{ t('importWholeBeats') }}</option>
+                    <option value="exact">{{ t('importExactTiming') }}</option>
+                </select>
+            </label>
+            <p>{{ timing === 'beats' ? t('importBeatHint') : t('importBpmHint') }}</p>
+            <p v-if="!lyrics" role="alert">
+                {{
+                    timing === 'beats' && timedLyrics(version, bpm, 'exact')
+                        ? t('importUseExact')
+                        : t('importTimingError')
+                }}
+            </p>
             <button type="button" class="primary" :disabled="!lyrics" @click="apply">
                 {{ t('importApply') }}
             </button>

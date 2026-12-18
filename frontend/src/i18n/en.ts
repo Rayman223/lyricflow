@@ -88,8 +88,15 @@ export const en = {
     importBpmMissing: 'No matching tempo found. The default is 120 BPM.',
     importBpmUnavailable: 'Tempo lookup is unavailable. You can still import the lyrics.',
     importRetryLookup: 'Restart song lookup',
+    importTiming: 'Line timing',
+    importWholeBeats: 'Whole beats',
+    importExactTiming: 'Exact timestamps',
+    importBeatHint:
+        'Lines and pauses follow the nearest beat from the start of the track. Each cue can shift by up to half a beat.',
+    importUseExact:
+        'These timings do not fit whole beats. Choose Exact timestamps to keep every line.',
     importBpmHint:
-        'Adjust the BPM here to keep the timestamps. Changing it after import changes playback speed.',
+        'Fractional beats keep the original timestamps. Changing the BPM after import changes playback speed.',
     importApply: 'Use in private draft',
     optionalLink: 'link (optional)',
     musicLinksHint:

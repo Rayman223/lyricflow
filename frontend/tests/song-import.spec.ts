@@ -42,6 +42,11 @@ test('previews versions, applies only on request, and saves an offline private s
     await expect(page.getByRole('link', { name: 'Look up BPM on SongBPM' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.getByLabel('Reference BPM').fill('96')
+    const timing = page.getByRole('combobox', { name: 'Line timing' })
+    await expect(timing).toHaveValue('beats')
+    await expect(page.getByText(/First line at 0:03.75/)).toBeVisible()
+    await timing.selectOption('exact')
+    await expect(page.getByText(/First line at 0:04/)).toBeVisible()
     await page.getByRole('button', { name: 'Use in private draft' }).click()
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue(result.title)
     await expect(page.getByLabel('Artist', { exact: true })).toHaveValue(result.artist)
@@ -61,6 +66,29 @@ test('previews versions, applies only on request, and saves an offline private s
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(lyrics)
     await expect(page.getByText('Import from YouTube Music')).toHaveCount(0)
+})
+
+test('offers exact timestamps instead of losing lyrics shorter than a beat', async ({ page }) => {
+    await page.route(endpoint, (route) =>
+        route.fulfill({
+            json: {
+                ...result,
+                versions: [
+                    { album: 'Studio', duration: 2, lyrics: '[00:00] First\n[00:00.15] Second' },
+                ],
+            },
+        }),
+    )
+    const input = await open(page)
+    await input.fill(link)
+    const apply = page.getByRole('button', { name: 'Use in private draft' })
+    await expect(apply).toBeDisabled()
+    await expect(page.getByText(/Choose Exact timestamps/)).toBeVisible()
+    await page.getByRole('combobox', { name: 'Line timing' }).selectOption('exact')
+    await apply.click()
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(
+        '[line beats=0.3] First\n[line beats=3.7] Second',
+    )
 })
 
 test('opens a manual BPM search with only the artist and title and keeps the preview', async ({
@@ -109,6 +137,9 @@ test('opens a manual BPM search with only the artist and title and keeps the pre
     await page.getByLabel('Reference BPM').fill('96')
     await page.getByRole('button', { name: 'Use in private draft' }).click()
     await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('96')
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(
+        '[pause beats=6]\n[line beats=4] Opening\n[line beats=54] Final',
+    )
 })
 
 test('distinguishes a tempo outage from a missing match and retries the lookup', async ({

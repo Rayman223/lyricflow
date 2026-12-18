@@ -7,11 +7,62 @@ import { defaults } from './song'
 const read = (lyrics: string, duration = 30) => readLrc({ lyrics, duration, album: 'Example' })
 
 describe('synced lyric import', () => {
+    it('aligns the countdown and pauses with the metronome at 116 BPM', () => {
+        const version = read(
+            '[00:18.53] First\n[00:20.61] Second\n[00:23.28]\n[00:26.90] Last',
+            29,
+        )!
+        const source = timedLyrics(version, 116)!
+        expect(source).toBe(
+            '[pause beats=36]\n[line beats=4] First\n[line beats=5] Second\n[pause beats=7]\n[line beats=4] Last',
+        )
+        const { items, errors } = parseLyrics(source)
+        expect(errors).toEqual([])
+        const player = new Transport(items, { ...defaults, bpm: 116, countIn: 0 })
+        player.start(0)
+        const beat = 60000 / 116
+        for (let i = 0; i < 4; i++) {
+            player.tick((36 + i) * beat)
+            expect(player.item?.text).toBe('First')
+            expect(player.metronomeBeat).toBe(i + 1)
+            expect(player.lineCountdown).toEqual({ unit: 'beats', beats: 4 - i, bars: 1 })
+        }
+        player.tick(40 * beat)
+        expect(player.item?.text).toBe('Second')
+    })
+    it('bounds every cue and the end to half a beat without accumulating rounding errors', () => {
+        const version = read('[00:00] First')!
+        version.timeline = Array.from({ length: 200 }, (_, i) => ({ ms: i * 740, text: String(i) }))
+        version.end = 200 * 740
+        const { items, errors } = parseLyrics(timedLyrics(version, 120)!)
+        expect(errors).toEqual([])
+        expect(items).toHaveLength(200)
+        let elapsed = 0
+        for (const [i, item] of items.entries()) {
+            expect(Math.abs(elapsed - i * 740)).toBeLessThanOrEqual(250)
+            expect(Number.isInteger(item.beats)).toBe(true)
+            elapsed += item.beats! * 500
+        }
+        expect(elapsed).toBe(version.end)
+    })
+    it('never silently drops a vocal when two cues round to the same beat', () => {
+        const version = read('[00:00] First\n[00:00.15] Second', 2)!
+        expect(timedLyrics(version, 120)).toBeNull()
+        expect(timedLyrics(version, 120, 'exact')).toBe(
+            '[line beats=0.3] First\n[line beats=3.7] Second',
+        )
+    })
+    it('skips zero-length pauses and splits long whole-beat intervals', () => {
+        const version = read('[00:00.1] First\n[00:01]\n[00:01.1] Second', 1002)!
+        expect(timedLyrics(version, 120)).toBe(
+            '[line beats=2] First\n[line beats=1000] Second\n[pause beats=1000]\n[pause beats=2]',
+        )
+    })
     it.each([120, 164, 83])('preserves the recording at %i BPM through the player', (bpm) => {
         const version = read(
             '[ar:Band]\r\n[00:02.30] First\r\n[00:07.431] Second\n[00:14]\n[00:20.9] End',
         )!
-        const { items, errors } = parseLyrics(timedLyrics(version, bpm)!)
+        const { items, errors } = parseLyrics(timedLyrics(version, bpm, 'exact')!)
         expect(errors).toEqual([])
         const player = new Transport(items, { ...defaults, bpm, countIn: 0 })
         player.start(0)
@@ -35,7 +86,7 @@ describe('synced lyric import', () => {
     })
     it('merges redundant empty cues before checking the minimum pause duration', () => {
         const version = read('[00:00.001]\n[00:02] A\n[00:04]\n[00:04.007]\n[00:08] B')!
-        expect(timedLyrics(version, 120)).toBe(
+        expect(timedLyrics(version, 120, 'exact')).toBe(
             '[pause seconds=2]\n[line beats=4] A\n[pause seconds=4]\n[line beats=44] B',
         )
     })
@@ -61,9 +112,11 @@ describe('synced lyric import', () => {
         expect(timedLyrics(read('[00:00] A\n[00:00.001] B')!, 120)).toBeNull()
     })
     it('splits a long final wait into supported durations', () => {
-        expect(timedLyrics(read('[00:00] Text', 500)!, 120)).toBe('[line beats=1000] Text')
+        expect(timedLyrics(read('[00:00] Text', 500)!, 120, 'exact')).toBe('[line beats=1000] Text')
         const version = read('[00:00] Text', 520)!
-        expect(timedLyrics(version, 120)).toBe('[line beats=1000] Text\n[pause seconds=20]')
+        expect(timedLyrics(version, 120, 'exact')).toBe(
+            '[line beats=1000] Text\n[pause seconds=20]',
+        )
     })
     it.each([
         [120, 500001],
@@ -72,7 +125,7 @@ describe('synced lyric import', () => {
         [164, 365854],
     ] as const)('preserves the full duration at %i BPM for a %i ms line', (bpm, ms) => {
         const version = read('[00:00] Text', ms / 1000)!
-        const { items, errors } = parseLyrics(timedLyrics(version, bpm)!)
+        const { items, errors } = parseLyrics(timedLyrics(version, bpm, 'exact')!)
         expect(errors).toEqual([])
         expect(items[1]?.pause).toEqual({ unit: 'seconds', value: 0.01 })
         const player = new Transport(items, { ...defaults, bpm, countIn: 0 })

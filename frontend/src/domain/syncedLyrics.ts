@@ -71,10 +71,49 @@ export function readLrc(version: LyricsVersion) {
 }
 
 export type Timeline = NonNullable<ReturnType<typeof readLrc>>
+export type ImportTiming = 'beats' | 'exact'
 
-// Durations come from the recording. BPM is a playback reference, not a tempo estimate.
-export function timedLyrics({ timeline, end }: Timeline, bpm: number): string | null {
+// Every external line is literal text, even when it looks like a timing code.
+const lyric = (beats: number, text: string) =>
+    `[line beats=${beats}] ${text.replace(/[\\[\]]/g, '\\$&')}`
+
+export function nearestBeat(ms: number, bpm: number) {
+    return Math.round((ms * bpm) / 60000)
+}
+
+function wholeBeatLyrics({ timeline, end }: Timeline, bpm: number): string | null {
+    const lines: string[] = []
+    const pause = (beats: number) => {
+        for (; beats > 0; beats -= 1000) lines.push(`[pause beats=${Math.min(beats, 1000)}]`)
+    }
+    // Round absolute boundaries so the rounding error never accumulates between lines.
+    let start = nearestBeat(timeline[0]!.ms, bpm)
+    pause(start)
+    for (const [i, cue] of timeline.entries()) {
+        const next = nearestBeat(timeline[i + 1]?.ms ?? end, bpm)
+        const duration = next - start
+        if (cue.text) {
+            if (duration === 0) return null
+            const beats = Math.min(duration, 1000)
+            lines.push(lyric(beats, cue.text))
+            pause(duration - beats)
+        } else pause(duration)
+        start = next
+    }
+    return lines.join('\n')
+}
+
+export function timedLyrics(
+    version: Timeline,
+    bpm: number,
+    timing: ImportTiming = 'beats',
+): string | null {
     if (!Number.isInteger(bpm) || bpm < 1 || bpm > 1000) return null
+    const result = timing === 'beats' ? wholeBeatLyrics(version, bpm) : exactLyrics(version, bpm)
+    return result && result.length <= 100000 ? result : null
+}
+
+function exactLyrics({ timeline, end }: Timeline, bpm: number): string | null {
     const lines: string[] = []
     const maxLineMs = Math.floor((1000 * 60000) / bpm)
     const pause = (ms: number) => lines.push(`[pause seconds=${ms / 1000}]`)
@@ -92,11 +131,8 @@ export function timedLyrics({ timeline, end }: Timeline, bpm: number): string | 
         const pauseMs = duration > maxLineMs ? Math.max(10, duration - maxLineMs) : 0
         const beats = Number((((duration - pauseMs) * bpm) / 60000).toFixed(6))
         if (beats < 0.01) return null
-        // Every external line is literal text, even when it looks like a timing code.
-        const text = cue.text.replace(/[\\[\]]/g, '\\$&')
-        lines.push(`[line beats=${beats}] ${text}`)
+        lines.push(lyric(beats, cue.text))
         if (pauseMs) pause(pauseMs)
     }
-    const result = lines.join('\n')
-    return result.length <= 100000 ? result : null
+    return lines.join('\n')
 }
