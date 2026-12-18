@@ -60,6 +60,7 @@ function apply() {
         <p v-if="lyrics">
             {{ t('importSummary', { count: version.vocals.length, start: clock(firstLineMs) }) }}
         </p>
+        <p v-else role="alert">{{ t('importShiftError') }}</p>
         <details>
             <summary>{{ t('introShift') }} · {{ shift }} ms</summary>
             <IntroShift v-model="shift" :adjust="adjust" />
@@ -80,9 +81,9 @@ function apply() {
             <pre>{{ lyrics }}</pre>
         </details>
     </template>
-    <p v-if="!lyrics" role="alert">
+    <p v-else role="alert">
         {{
-            timing === 'beats' && !base && timedLyrics(version, bpm, 'exact')
+            timing === 'beats' && timedLyrics(version, bpm, 'exact')
                 ? t('importUseExact')
                 : t('importTimingError')
         }}

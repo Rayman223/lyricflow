@@ -93,6 +93,40 @@ test('keeps timing choices with each recording and accepts a fractional tempo', 
     )
 })
 
+test('helps reset an invalid intro adjustment without changing the chosen timing', async ({
+    page,
+}) => {
+    await page.route(endpoint, (route) =>
+        route.fulfill({
+            json: {
+                ...result,
+                versions: [{ album: 'Studio', duration: 4, lyrics: '[00:00.30] First', bpm: 120 }],
+            },
+        }),
+    )
+    const input = await open(page)
+    await input.fill(link)
+    const timing = page.getByRole('combobox', { name: 'Line timing' })
+    const apply = page.getByRole('button', { name: 'Use in private draft' })
+    await page.getByText('Adjust intro · 0 ms').click()
+    await page.getByRole('button', { name: 'Show lyrics 500 ms earlier' }).click()
+    await expect(apply).toBeEnabled()
+    await timing.selectOption('exact')
+    await expect(apply).toBeDisabled()
+    await expect(page.getByText('Adjust intro · -500 ms')).toBeVisible()
+    const alert = page.locator('.import-panel [role="alert"]')
+    await expect(alert).toContainText('press the middle button to reset it to 0 ms')
+    await page.getByRole('button', { name: 'Reset intro adjustment' }).click()
+    await expect(alert).toHaveCount(0)
+    await expect(timing).toHaveValue('exact')
+    await expect(apply).toBeEnabled()
+    await apply.click()
+    await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('120')
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(
+        '[pause seconds=0.3]\n[line beats=7.4] First',
+    )
+})
+
 test('offers exact timestamps instead of losing lyrics shorter than a beat', async ({ page }) => {
     await page.route(endpoint, (route) =>
         route.fulfill({
