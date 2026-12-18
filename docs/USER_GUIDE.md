@@ -30,6 +30,15 @@ Deleting a song in an account profile also deletes it on other devices after syn
 
 Choose **New song**, enter a title, artist and lyrics. Each written line is one musical step. Long lines may wrap on screen, but they always advance together. Drafts save automatically; **Save song** adds the song to your library. Unfinished drafts can be resumed after reopening the app. Use **Try a sample** for an original demonstration song.
 
+### Import synced lyrics
+
+1. In a blank **New song**, open **Import from YouTube Music** and paste the track’s YouTube Music share link. The LyricFlow server sends the video ID to YouTube and the title and artist to LRCLIB. For synced tracks, it also searches Deezer by artist and title and sends matching recording codes (ISRCs) to ReccoBeats to look up the tempo.
+2. Compare the recording’s album, length and opening lines with your track. Different releases can have different timing. If there is no synced match, try the album track or enter the lyrics manually.
+3. Check **Reference BPM** after choosing a recording. LyricFlow fills in the ReccoBeats estimate rounded to the nearest whole BPM. If no reliable match is available, the field shows the default of 120 BPM. You can adjust it before importing without changing any timestamps. Switching recordings resets the field. Later changes to **Song BPM** change the speed of the timed lines.
+4. Choose **Use in private draft**, review the lyrics and choose **Save song**. You can now use the prompter offline. Start it at the same time as your external audio player. The import turns the count-in off. The last line stays active until the next timestamp or the end of the selected recording.
+
+### Music links and timing
+
 **Music links** accepts one optional HTTPS link for each of YouTube, YouTube Music, Deezer and Spotify. Paste a video or track link from the matching service. YouTube short video links and the Deezer/Spotify share short links are supported. Clear a field to remove its link. Invalid links can remain in an autosaved draft, but must be corrected before **Save song** or **Open prompter**. The app checks URL structure and service, without checking whether the music exists or is available in your region.
 
 The music links at the top of the prompter open in a new tab. Audio does not play inside LyricFlow. Music links are backed up with your song and included in the public preview, shared revisions and private copies; unfinished drafts stay private. Opening a music service requires a connection.

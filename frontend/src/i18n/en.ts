@@ -63,6 +63,28 @@ export const en = {
     supportRefunded: '{amount} refunded',
     scores: 'Scores',
     musicLinks: 'Music links',
+    importSong: 'Import from YouTube Music',
+    importHint:
+        'Paste a link to find lyrics on LRCLIB and look up the tempo via Deezer and ReccoBeats. Check the recording before importing.',
+    importLink: 'YouTube Music share link',
+    importInvalid: 'Paste an HTTPS track link from music.youtube.com.',
+    importLoading: 'Looking for synced lyrics…',
+    importVideoError: 'YouTube could not identify this track. Try the album version.',
+    importNetworkError:
+        'Could not reach the song lookup service. Check your connection and try again.',
+    importMissing:
+        'No matching synced lyrics found. Try the album version or enter the lyrics manually.',
+    importLimit: 'Too many lookups. Please wait a minute and try again.',
+    importTimingError: 'These timings cannot be imported. Check the BPM or try another version.',
+    importVersion: 'LRCLIB recording',
+    importUnknownAlbum: 'Unknown album',
+    importSummary: '{count} timed lines · First line at {start}',
+    importBpm: 'Reference BPM',
+    importBpmFound: 'ReccoBeats estimates {bpm} BPM for this recording.',
+    importBpmMissing: 'No matching tempo found. The default is 120 BPM.',
+    importBpmHint:
+        'Adjust the BPM here to keep the timestamps. Changing it after import changes playback speed.',
+    importApply: 'Use in private draft',
     optionalLink: 'link (optional)',
     musicLinksHint:
         'Add up to one HTTPS video or track link per service. Links are included when you share this song.',

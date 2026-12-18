@@ -5,6 +5,7 @@ use App\Http\Controllers\CommunityController;
 use App\Http\Controllers\GoogleController;
 use App\Http\Controllers\ModerationController;
 use App\Http\Controllers\PrivateSyncController;
+use App\Http\Controllers\SongImportController;
 use App\Http\Controllers\SupportController;
 use App\Http\Middleware\AccountsEnabled;
 use App\Http\Middleware\ActiveAccount;
@@ -25,6 +26,7 @@ Route::get('/tempo-demo', fn () => $shell('tempo-demo.html'));
 Route::get('/offline-guide', fn () => $shell('offline-guide.html'));
 
 Route::middleware(PrivateResponse::class)->group(function (): void {
+    Route::post('/api/import/youtube-music', SongImportController::class)->middleware('throttle:12,1');
     Route::get('/api/support', [SupportController::class, 'index'])->middleware([ActiveAccount::class, 'throttle:60,1']);
     Route::post('/api/support/stripe/webhook', [SupportController::class, 'webhook']);
     Route::get('/api/session', [AccountController::class, 'session'])->middleware(ActiveAccount::class);

@@ -1536,6 +1536,7 @@ onBeforeUnmount(() => {
                 v-else-if="screen === 'editor' && editing"
                 :key="editing.id"
                 :song="editing"
+                :is-new="!songs.some((song) => song.id === editing?.id)"
                 :saved-state="savedState"
                 :busy="saving || updateBusy"
                 :save-error="saveError"

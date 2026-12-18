@@ -4,6 +4,7 @@ import type { SharingEntry } from '../community/model'
 import { sharingEnabled } from '../community/model'
 import SharingStatus from './SharingStatus.vue'
 import type { Song } from '../domain/song'
+import type { ImportedSong } from '../domain/syncedLyrics'
 import {
     musicServices,
     validMusicLinks,
@@ -17,10 +18,12 @@ import ModalDialog from './ModalDialog.vue'
 import ScoresPanel from './ScoresPanel.vue'
 import TimingFields from './TimingFields.vue'
 import TapTempo from './TapTempo.vue'
+import SongImport from './SongImport.vue'
 import { textareaCaret } from './textareaCaret'
 
 const props = defineProps<{
     song: Song
+    isNew: boolean
     savedState: 'saved' | 'pending' | 'error'
     saveError: string
     busy: boolean
@@ -69,6 +72,35 @@ const parsed = computed(() => parseLyrics(model.value.lyrics))
 const help = ref(false)
 const localError = ref('')
 const snapshot = () => structuredClone(toRaw(model.value))
+
+const canImport = computed(() => {
+    const song = model.value
+    return (
+        props.isNew &&
+        !song.title &&
+        !song.artist &&
+        !song.lyrics &&
+        !song.musicLinks?.youtube &&
+        !song.musicLinks?.youtubeMusic
+    )
+})
+
+function importSong({ title, artist, lyrics, videoId, bpm }: ImportedSong) {
+    if (!canImport.value || props.busy) return
+    const song = model.value
+    model.value = {
+        ...song,
+        title,
+        artist,
+        lyrics,
+        musicLinks: {
+            ...song.musicLinks,
+            youtubeMusic: 'https://music.youtube.com/watch?v=' + videoId,
+            youtube: 'https://www.youtube.com/watch?v=' + videoId,
+        },
+        settings: { ...song.settings, bpm, countIn: 0, speedMode: 'bpm', presentation: 'line' },
+    }
+}
 
 function hideTags() {
     tagsRequested = false
@@ -312,6 +344,7 @@ async function insert() {
                 <SharingStatus :entry="sharing" details-only />
                 <p v-if="sharingError" role="status">{{ sharingError }}</p>
             </div>
+            <SongImport v-if="canImport" @apply="importSong" />
             <div class="field-grid metadata">
                 <label
                     >{{ t('title')

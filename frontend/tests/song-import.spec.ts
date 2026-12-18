@@ -1,0 +1,109 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const endpoint = '**/api/import/youtube-music'
+const link = 'https://music.youtube.com/watch?v=ab_cde-fghi'
+const result = {
+    title: 'The Lantern',
+    artist: 'Example Band',
+    versions: [
+        { album: 'First take', duration: 30, lyrics: '[00:02.30] First take only', bpm: 164 },
+        { album: 'Second take', duration: 40, lyrics: '[00:04] Opening\n[00:06.50] Final' },
+    ],
+}
+async function open(page: Page) {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New song' }).click()
+    await page.getByText('Import from YouTube Music', { exact: true }).click()
+    return page.getByLabel('YouTube Music share link')
+}
+
+test('previews versions, applies only on request, and saves an offline private song', async ({
+    page,
+    context,
+}) => {
+    const ids: unknown[] = []
+    await page.route(endpoint, async (route) => {
+        ids.push(route.request().postDataJSON())
+        await route.fulfill({ json: result })
+    })
+    await page.setViewportSize({ width: 320, height: 680 })
+    const input = await open(page)
+    await input.fill(link + '&si=do-not-send&drli=1')
+    await expect(page.getByText('First take only')).toBeVisible()
+    await expect(page.getByLabel('Reference BPM')).toHaveValue('164')
+    await expect(page.getByText(/ReccoBeats estimates 164 BPM/)).toBeVisible()
+    expect(ids).toEqual([{ videoId: 'ab_cde-fghi' }])
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('')
+    await page.getByLabel('LRCLIB recording').selectOption({ index: 1 })
+    await expect(page.getByText('Opening', { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Reference BPM')).toHaveValue('120')
+    await expect(page.getByText(/No matching tempo found/)).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByLabel('Reference BPM').fill('96')
+    await page.getByRole('button', { name: 'Use in private draft' }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue(result.title)
+    await expect(page.getByLabel('Artist', { exact: true })).toHaveValue(result.artist)
+    await expect(page.getByLabel('YouTube Music link (optional)')).toHaveValue(link)
+    await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('96')
+    await expect(page.getByLabel('Count-in beats (0 = off)')).toHaveValue('0')
+    const lyrics = '[pause seconds=4]\n[line beats=4] Opening\n[line beats=53.6] Final'
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(lyrics)
+    await expect(input).toHaveCount(0)
+    await page.getByRole('button', { name: 'Save song', exact: true }).click()
+    await expect(page.locator('.song-open')).toHaveCount(1)
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready
+    })
+    await context.setOffline(true)
+    await page.reload()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(lyrics)
+    await expect(page.getByText('Import from YouTube Music')).toHaveCount(0)
+})
+
+test('rejects invalid URLs, recovers from failures, and leaves manual edits alone', async ({
+    page,
+}) => {
+    let count = 0
+    await page.route(endpoint, async (route) => {
+        count++
+        if (count === 1) await route.fulfill({ status: 502, json: {} })
+        else await route.fulfill({ json: { ...result, versions: [] } })
+    })
+    const input = await open(page)
+    await input.fill(link.replace('.com', '.com.example'))
+    await expect(input).toHaveAttribute('aria-invalid', 'true')
+    await input.fill(link)
+    await expect(page.getByText(/Could not reach the song lookup/)).toBeVisible()
+    await page.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(page.getByText(/No matching synced lyrics/)).toBeVisible()
+    expect(count).toBe(2)
+    await page.getByLabel('Lyrics', { exact: true }).fill('My own words')
+    await expect(input).toHaveCount(0)
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('')
+})
+
+test('discards results for a previous link', async ({ page }) => {
+    let finish!: () => void
+    const gate = new Promise<void>((resolve) => {
+        finish = resolve
+    })
+    await page.route(endpoint, async (route) => {
+        if (route.request().postDataJSON().videoId === 'ab_cde-fghi') {
+            await gate
+            await route.fulfill({ json: result })
+        } else await route.fulfill({ json: { ...result, title: 'Different track' } })
+    })
+    const input = await open(page)
+    const first = page.waitForRequest(endpoint)
+    await input.fill(link)
+    await first
+    await input.fill(link.replace('ab_cde-fghi', '01234567890'))
+    await expect(page.getByText(/Different track/)).toBeVisible()
+    const old = page.waitForResponse(endpoint)
+    finish()
+    await (await old).finished()
+    await page.getByRole('button', { name: 'Use in private draft' }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Different track')
+    await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('164')
+})

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { readLrc, timedLyrics } from './syncedLyrics'
+import { parseLyrics } from './parser'
+import { Transport } from './transport'
+import { defaults } from './song'
+
+const read = (lyrics: string, duration = 30) => readLrc({ lyrics, duration, album: 'Example' })
+
+describe('synced lyric import', () => {
+    it.each([120, 164, 83])('preserves the recording at %i BPM through the player', (bpm) => {
+        const version = read(
+            '[ar:Band]\r\n[00:02.30] First\r\n[00:07.431] Second\n[00:14]\n[00:20.9] End',
+        )!
+        const { items, errors } = parseLyrics(timedLyrics(version, bpm)!)
+        expect(errors).toEqual([])
+        const player = new Transport(items, { ...defaults, bpm, countIn: 0 })
+        player.start(0)
+        for (const [index, time] of [2300, 7431, 14000, 20900, 30000].entries()) {
+            player.tick(time - 1)
+            expect(player.index).toBe(index)
+            player.tick(time + 1)
+            expect(player.index).toBe(index + 1)
+        }
+        expect(player.state).toBe('ended')
+    })
+    it('handles repeated and simultaneous timestamps, offsets, and literal codes', () => {
+        const version = read('[00:08][00:01.5] [pause seconds=3]\n[00:08] Also\n[offset:+500]')!
+        expect(version.vocals).toEqual([
+            { ms: 1000, text: '[pause seconds=3]' },
+            { ms: 7500, text: '[pause seconds=3] / Also' },
+        ])
+        const parsed = parseLyrics(timedLyrics(version, 120)!)
+        expect(parsed.items.map((i) => i.kind)).toEqual(['pause', 'lyric', 'lyric'])
+        expect(parsed.items[1]?.text).toBe('[pause seconds=3]')
+    })
+    it('rejects unusable sources and out-of-range values', () => {
+        for (const value of [
+            '',
+            '[00:03]',
+            'plain text',
+            '[01:90] Text',
+            '[00:30] Text',
+            '[00:00] Text\nmissing timing',
+        ])
+            expect(read(value)).toBeNull()
+        const version = read('[00:00] First')!
+        for (const bpm of [0, 1001, NaN]) expect(timedLyrics(version, bpm)).toBeNull()
+        expect(timedLyrics(read('[00:00] ' + 'a'.repeat(99985))!, 120)).toBeNull()
+        expect(timedLyrics(read('[00:00] A\n[00:00.001] B')!, 120)).toBeNull()
+    })
+    it('splits a long final wait into supported durations', () => {
+        const version = read('[00:00] Text', 520)!
+        expect(timedLyrics(version, 120)).toBe('[line beats=1000] Text\n[pause seconds=20]')
+    })
+})

@@ -6,6 +6,8 @@ LyricFlow is a music teleprompter for phones, tablets, and computers. The editor
 
 Self-hosters publishing their own public instance should adapt the canonical and social URLs in `frontend/index.html`, `frontend/tempo-demo.html`, `frontend/offline-guide.html`, and `frontend/support.html`, along with the URLs in `public/robots.txt` and `public/sitemap.xml`.
 
+In a blank song, [import synced lyrics from YouTube Music](docs/USER_GUIDE.md#import-synced-lyrics) to preview LRCLIB recordings and get an editable tempo suggestion before saving a private draft.
+
 ## Run locally
 
 Install PHP 8.4 or later with the extensions required by Composer, along with Composer 2 and Node.js 22.12 or later. Guest mode works without a database.
