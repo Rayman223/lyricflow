@@ -110,7 +110,7 @@ class PrivateSyncController extends Controller
             if (isset($op['value'][$kind]['importSource'])) {
                 $rules["$prefix.importSource.lyrics"] = ['required', 'string', 'max:100000'];
                 $rules["$prefix.importSource.duration"] = ['required', 'numeric:strict', 'gt:0', 'max:86400'];
-                $rules["$prefix.importSource.bpm"] = ['required', 'integer:strict', 'between:1,1000'];
+                $rules["$prefix.importSource.bpm"] = ['required', 'numeric:strict', 'between:1,1000'];
                 $rules["$prefix.importSource.timing"] = ['required', Rule::in(['beats', 'exact'])];
             }
             $rules["$prefix.source"] = ['sometimes', 'nullable', 'array:publicationId,revision,base'];

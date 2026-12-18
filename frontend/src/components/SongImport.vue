@@ -30,10 +30,15 @@ const videoId = computed(() =>
         ? new URL(link.value.trim()).searchParams.get('v')!
         : '',
 )
-type Recording = Timeline & { providerIndex: number; manualBpm?: number }
+type Recording = Timeline & {
+    providerIndex: number
+    manualBpm?: number
+    timing: ImportTiming
+    shift: number
+    selected: number[]
+}
 const result = ref<Lookup<Recording>>()
 const index = ref(0)
-const timing = ref<ImportTiming>('beats')
 const version = computed(() => result.value?.versions[index.value])
 const bpm = computed({
     get: () => version.value?.manualBpm ?? version.value?.bpm ?? defaults.bpm,
@@ -88,7 +93,9 @@ watch([videoId, retry], ([id], _, onCleanup) => {
             if (!current) return
             const versions = data.versions.flatMap((source, providerIndex) => {
                 const v = readLrc(source)
-                return v ? [{ ...v, providerIndex }] : []
+                return v
+                    ? [{ ...v, providerIndex, timing: 'beats' as const, shift: 0, selected: [] }]
+                    : []
             })
             result.value = { ...data, versions }
             if (!versions.length)
@@ -134,7 +141,7 @@ function apply(lyrics: string) {
         importSource: {
             lyrics: version.value.lyrics,
             duration: version.value.duration,
-            timing: timing.value,
+            timing: version.value.timing,
             bpm: bpm.value,
         },
         bpm: bpm.value,
@@ -202,7 +209,7 @@ function apply(lyrics: string) {
             </blockquote>
             <label
                 >{{ t('importBpm') }}
-                <input v-model.number="bpm" type="number" min="1" max="1000" step="1" />
+                <input v-model.number="bpm" type="number" min="1" max="1000" step="any" />
             </label>
             <p aria-live="polite">
                 <template v-if="searching">{{ t('lookingUpTempo') }}</template>
@@ -240,7 +247,9 @@ function apply(lyrics: string) {
             </button>
             <TimingPreview
                 :key="index"
-                v-model="timing"
+                v-model="version.timing"
+                v-model:shift="version.shift"
+                v-model:selected="version.selected"
                 :version="version"
                 :bpm="bpm"
                 :pending="searching && version.manualBpm === undefined"

@@ -1,3 +1,5 @@
+import { effectiveBpm, parseLyrics } from './parser'
+
 export interface ImportSource {
     lyrics: string
     duration: number
@@ -131,7 +133,7 @@ export function timedLyrics(
     timing: ImportTiming = 'beats',
     breaks: ReadonlySet<number> = new Set(),
 ): string | null {
-    if (!Number.isInteger(bpm) || bpm < 1 || bpm > 1000) return null
+    if (!Number.isFinite(bpm) || bpm < 1 || bpm > 1000) return null
     const result =
         timing === 'beats'
             ? wholeBeatLyrics(version, bpm, breaks)
@@ -172,17 +174,35 @@ function exactLyrics(
     return lines.join('\n')
 }
 
-// Replace just the first generated wait. Always work from the unmodified text
-// so cancelling a nudge restores the original beat code, including its unit.
-export function shiftIntro(lyrics: string, bpm: number, shiftMs: number): string | null {
-    if (!shiftMs) return lyrics
-    const intro = /^\[pause (seconds|beats)=(\d+(?:\.\d+)?)\]\r?\n/.exec(lyrics)
-    const start = intro ? Number(intro[2]) * (intro[1] === 'beats' ? 60000 / bpm : 1000) : 0
-    const ms = Math.round(start + shiftMs)
-    if (!Number.isFinite(ms) || (ms !== 0 && ms < 10) || ms > 86400000) return null
-    const shifted =
-        (ms ? `[pause seconds=${ms / 1000}]\n` : '') + lyrics.slice(intro?.[0].length ?? 0)
-    return shifted.length <= 100000 ? shifted : null
+// Resolve the first timed step once for the controls and for playback. Keep
+// sections, tempo blocks and line endings intact when changing the wait.
+export function prepareIntro(
+    lyrics: string,
+    bpm: number,
+    beatsPerBar = 4,
+    items = parseLyrics(lyrics).items,
+) {
+    const first = items.find((item) => item.kind !== 'section')
+    let before = ''
+    let after = lyrics
+    let start = 0
+    if (first?.pause) {
+        const { unit, value } = first.pause
+        const beats = unit === 'bars' ? value * beatsPerBar : value
+        start = unit === 'seconds' ? value * 1000 : (beats * 60000) / effectiveBpm(first.tempo, bpm)
+        const lines = lyrics.split(/(\r\n?|\n)/)
+        const index = (first.sourceLine - 1) * 2
+        before = lines.slice(0, index).join('')
+        after = lines.slice(index + 2).join('')
+    }
+    const newline = lyrics.match(/\r\n?|\n/)?.[0] ?? '\n'
+    return (shiftMs: number): string | null => {
+        if (shiftMs === 0) return lyrics
+        const ms = Math.round(start + shiftMs)
+        if (!Number.isFinite(ms) || (ms !== 0 && ms < 10) || ms > 86400000) return null
+        const shifted = before + (ms ? `[pause seconds=${ms / 1000}]${newline}` : '') + after
+        return shifted.length <= 100000 ? shifted : null
+    }
 }
 
 export const clock = (ms: number) => {

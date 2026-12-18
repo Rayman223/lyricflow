@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { shiftIntro } from '../domain/syncedLyrics'
 import { t } from '../i18n/en'
 
-defineProps<{ lyrics: string; bpm: number }>()
+defineProps<{ adjust: (ms: number) => string | null }>()
 const shift = defineModel<number>({ required: true })
 </script>
 
@@ -12,7 +11,7 @@ const shift = defineModel<number>({ required: true })
             v-for="step in [-500, -50, 0, 50, 500]"
             :key="step"
             type="button"
-            :disabled="step === 0 ? !shift : shiftIntro(lyrics, bpm, shift + step) === null"
+            :disabled="step === 0 ? !shift : adjust(shift + step) === null"
             :aria-label="
                 step ? t(step < 0 ? 'earlier' : 'later', { ms: Math.abs(step) }) : t('resetShift')
             "

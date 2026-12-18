@@ -68,6 +68,31 @@ test('previews versions, applies only on request, and saves an offline private s
     await expect(page.getByText('Import from YouTube Music')).toHaveCount(0)
 })
 
+test('keeps timing choices with each recording and accepts a fractional tempo', async ({
+    page,
+}) => {
+    await page.route(endpoint, (route) => route.fulfill({ json: result }))
+    await (await open(page)).fill(link)
+    const recording = page.getByLabel('LRCLIB recording')
+    const timing = page.getByRole('combobox', { name: 'Line timing' })
+    await page.getByLabel('Reference BPM').fill('115.7')
+    await timing.selectOption('exact')
+    await page.getByText(/Adjust intro/).click()
+    await page.getByRole('button', { name: 'Show lyrics 50 ms later' }).click()
+    await page.getByText(/Possible instrumental breaks/).click()
+    await page.getByRole('checkbox', { name: /First take only/ }).check()
+    await recording.selectOption({ index: 1 })
+    await expect(timing).toHaveValue('beats')
+    await expect(page.getByText('Adjust intro · 0 ms')).toBeVisible()
+    await recording.selectOption({ index: 0 })
+    await expect(timing).toHaveValue('exact')
+    await page.getByRole('button', { name: 'Use in private draft' }).click()
+    await expect(page.getByLabel('Song BPM', { exact: true })).toHaveValue('115.7')
+    await expect(page.getByLabel('Lyrics', { exact: true })).toHaveValue(
+        /^\[pause seconds=2.35\]\n\[line beats=4\] First take only\n\[pause seconds=/,
+    )
+})
+
 test('offers exact timestamps instead of losing lyrics shorter than a beat', async ({ page }) => {
     await page.route(endpoint, (route) =>
         route.fulfill({

@@ -45,7 +45,7 @@ class PrivateSyncTest extends TestCase
     public function test_original_lyric_timing_is_optional_and_private(): void
     {
         $op = $this->operation();
-        $source = ['lyrics' => "[00:02.30] First\n[00:04] Next", 'duration' => 30.1, 'bpm' => 116, 'timing' => 'beats'];
+        $source = ['lyrics' => "[00:02.30] First\n[00:04] Next", 'duration' => 30.1, 'bpm' => 115.7, 'timing' => 'beats'];
         $op['value']['song']['importSource'] = $source;
         $op['value']['draft'] = $op['value']['song'];
         $this->exchange($op)->assertOk()->assertJsonPath('records.0.value.song.importSource', $source)

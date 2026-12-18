@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import IntroShift from './IntroShift.vue'
-import { shiftIntro } from '../domain/syncedLyrics'
+import { prepareIntro } from '../domain/syncedLyrics'
 import MusicLinks from './MusicLinks.vue'
 import LineCountdown from './LineCountdown.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+    shallowReactive,
+    shallowRef,
+    watch,
+} from 'vue'
 import type { Song, ReaderSettings } from '../domain/song'
 import { parseLyrics } from '../domain/parser'
 import { Transport } from '../domain/transport'
@@ -21,8 +30,16 @@ const canShift =
     (props.song.importSource || props.song.musicLinks?.youtubeMusic) &&
     props.song.settings.speedMode === 'bpm'
 const introShift = ref(0)
-const introBase = ref(props.song.lyrics)
 const engine = new Transport(parsed.items, { ...props.song.settings })
+function introAdjustment() {
+    return prepareIntro(
+        props.song.lyrics,
+        engine.settings.bpm,
+        engine.settings.beatsPerBar,
+        parsed.items,
+    )
+}
+const adjust = shallowRef(canShift ? introAdjustment() : null)
 const countdown = ref(engine.lineCountdown)
 const countdownShift = ref(0)
 const state = ref(engine.state),
@@ -415,7 +432,7 @@ function visibilityChanged() {
     else void requestWake()
 }
 async function adjustIntro(ms: number) {
-    const after = shiftIntro(introBase.value, engine.settings.bpm, ms)
+    const after = adjust.value?.(ms)
     if (!after) return
     const next = parseLyrics(after)
     if (next.errors.length) return
@@ -433,9 +450,9 @@ function changeBpm() {
         songBpm.value = engine.settings.bpm
         return
     }
-    introBase.value = props.song.lyrics
     introShift.value = 0
     engine.setBpm(songBpm.value, performance.now())
+    if (canShift) adjust.value = introAdjustment()
     sync()
     emit('settings', { bpm: engine.settings.bpm })
 }
@@ -672,6 +689,7 @@ onBeforeUnmount(() => {
                     >{{ t('bpm')
                     }}<input
                         v-model.number="songBpm"
+                        step="any"
                         :aria-label="t('bpm')"
                         type="number"
                         min="1"
@@ -695,12 +713,11 @@ onBeforeUnmount(() => {
                         @change="changeFont"
                 /></label>
             </div>
-            <details v-if="canShift" v-show="!manual" class="reader-intro">
+            <details v-if="adjust" v-show="!manual" class="reader-intro">
                 <summary>{{ t('introShift') }} · {{ introShift }} ms</summary>
                 <IntroShift
                     :model-value="introShift"
-                    :lyrics="introBase"
-                    :bpm="engine.settings.bpm"
+                    :adjust="adjust"
                     @update:model-value="adjustIntro"
                 />
             </details>
@@ -721,5 +738,29 @@ onBeforeUnmount(() => {
     color: var(--accent-ink);
     padding-top: 0.45rem;
     font-size: 0.85rem;
+}
+/* Leave space for the active line when music links and the wake warning wrap. */
+@media (max-width: 430px) and (max-height: 740px) {
+    .reader-controls:has(.reader-intro) {
+        padding-block: 6px max(4px, env(safe-area-inset-bottom));
+    }
+    .reader-controls:has(.reader-intro) .progress-track {
+        margin-bottom: 6px;
+    }
+    .reader-controls:has(.reader-intro) .transport {
+        gap: 6px;
+    }
+    .reader-controls:has(.reader-intro) .transport > button {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0.4rem;
+    }
+    .reader-intro + .reader-hint {
+        display: none;
+    }
+    .reader-intro ~ .wake-status {
+        gap: 0;
+        padding: 0;
+    }
 }
 </style>

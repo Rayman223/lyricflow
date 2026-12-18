@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import {
     clock,
     nearestBeat,
     possibleBreaks,
-    shiftIntro,
+    prepareIntro,
     timedLyrics,
     type Timeline,
     type ImportTiming,
@@ -20,8 +20,8 @@ const props = defineProps<{
 }>()
 const timing = defineModel<ImportTiming>({ required: true })
 const emit = defineEmits<{ apply: [lyrics: string] }>()
-const shift = ref(0)
-const selected = ref<number[]>([])
+const shift = defineModel<number>('shift', { default: 0 })
+const selected = defineModel<number[]>('selected', { default: () => [] })
 const suggestions = computed(() => possibleBreaks(props.version, props.bpm))
 // Keep user choices when a late BPM arrives. Only split intervals still shown.
 const base = computed(() => {
@@ -31,7 +31,8 @@ const base = computed(() => {
     )
     return timedLyrics(props.version, props.bpm, timing.value, breaks)
 })
-const lyrics = computed(() => base.value && shiftIntro(base.value, props.bpm, shift.value))
+const adjust = computed(() => (base.value ? prepareIntro(base.value, props.bpm) : null))
+const lyrics = computed(() => adjust.value?.(shift.value))
 const firstLineMs = computed(() => {
     const start = props.version.vocals[0]!.ms
     return (
@@ -55,13 +56,13 @@ function apply() {
         </select>
     </label>
     <p>{{ timing === 'beats' ? t('importBeatHint') : t('importBpmHint') }}</p>
-    <template v-if="base">
+    <template v-if="adjust">
         <p v-if="lyrics">
             {{ t('importSummary', { count: version.vocals.length, start: clock(firstLineMs) }) }}
         </p>
         <details>
             <summary>{{ t('introShift') }} · {{ shift }} ms</summary>
-            <IntroShift v-model="shift" :lyrics="base" :bpm="bpm" />
+            <IntroShift v-model="shift" :adjust="adjust" />
         </details>
         <details v-if="suggestions.length">
             <summary>{{ t('suggestBreaks', { count: suggestions.length }) }}</summary>

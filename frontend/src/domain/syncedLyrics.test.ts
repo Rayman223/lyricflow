@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { possibleBreaks, readLrc, shiftIntro, timedLyrics } from './syncedLyrics'
+import { possibleBreaks, prepareIntro, readLrc, timedLyrics } from './syncedLyrics'
 import { parseLyrics } from './parser'
 import { Transport } from './transport'
 import { defaults } from './song'
@@ -45,6 +45,12 @@ describe('synced lyric import', () => {
         }
         expect(elapsed).toBe(version.end)
     })
+    it('keeps whole-beat codes at a fractional song tempo', () => {
+        const version = read('[00:01] First\n[00:03] Last', 5)!
+        expect(timedLyrics(version, 115.7)).toBe(
+            '[pause beats=2]\n[line beats=4] First\n[line beats=4] Last',
+        )
+    })
     it('never silently drops a vocal when two cues round to the same beat', () => {
         const version = read('[00:00] First\n[00:00.15] Second', 2)!
         expect(timedLyrics(version, 120)).toBeNull()
@@ -58,22 +64,25 @@ describe('synced lyric import', () => {
             '[line beats=2] First\n[line beats=1000] Second\n[pause beats=1000]\n[pause beats=2]',
         )
     })
-    it.each([120, 164, 83])('preserves the recording at %i BPM through the player', (bpm) => {
-        const version = read(
-            '[ar:Band]\r\n[00:02.30] First\r\n[00:07.431] Second\n[00:14]\n[00:20.9] End',
-        )!
-        const { items, errors } = parseLyrics(timedLyrics(version, bpm, 'exact')!)
-        expect(errors).toEqual([])
-        const player = new Transport(items, { ...defaults, bpm, countIn: 0 })
-        player.start(0)
-        for (const [index, time] of [2300, 7431, 14000, 20900, 30000].entries()) {
-            player.tick(time - 1)
-            expect(player.index).toBe(index)
-            player.tick(time + 1)
-            expect(player.index).toBe(index + 1)
-        }
-        expect(player.state).toBe('ended')
-    })
+    it.each([120, 164, 83, 115.7])(
+        'preserves the recording at %i BPM through the player',
+        (bpm) => {
+            const version = read(
+                '[ar:Band]\r\n[00:02.30] First\r\n[00:07.431] Second\n[00:14]\n[00:20.9] End',
+            )!
+            const { items, errors } = parseLyrics(timedLyrics(version, bpm, 'exact')!)
+            expect(errors).toEqual([])
+            const player = new Transport(items, { ...defaults, bpm, countIn: 0 })
+            player.start(0)
+            for (const [index, time] of [2300, 7431, 14000, 20900, 30000].entries()) {
+                player.tick(time - 1)
+                expect(player.index).toBe(index)
+                player.tick(time + 1)
+                expect(player.index).toBe(index + 1)
+            }
+            expect(player.state).toBe('ended')
+        },
+    )
     it('handles repeated and simultaneous timestamps, offsets, and literal codes', () => {
         const version = read('[00:08][00:01.5] [pause seconds=3]\n[00:08] Also\n[offset:+500]')!
         expect(version.vocals).toEqual([
@@ -156,17 +165,27 @@ describe('intro and instrumental adjustments', () => {
     it('adjusts just the intro and prevents negative or unplayable waits', () => {
         const text = '[line beats=4] First\n[pause beats=4]'
         const song = '[pause beats=36]\n' + text
-        expect(shiftIntro(song, 116, 50)).toBe('[pause seconds=18.671]\n' + text)
-        expect(shiftIntro(song, 116, 0)).toBe(song)
-        expect(shiftIntro(text, 116, -50)).toBeNull()
-        expect(shiftIntro(text, 116, 50)).toBe('[pause seconds=0.05]\n' + text)
-        expect(shiftIntro('[pause seconds=0.5]\n' + text, 116, -500)).toBe(text)
-        expect(shiftIntro('[pause seconds=0.505]\n' + text, 116, -500)).toBeNull()
+        expect(prepareIntro(song, 116)(50)).toBe('[pause seconds=18.671]\n' + text)
+        expect(prepareIntro(song, 116)(0)).toBe(song)
+        expect(prepareIntro(text, 116)(-50)).toBeNull()
+        expect(prepareIntro(text, 116)(50)).toBe('[pause seconds=0.05]\n' + text)
+        expect(prepareIntro('[pause seconds=0.5]\n' + text, 116)(-500)).toBe(text)
+        expect(prepareIntro('[pause seconds=0.505]\n' + text, 116)(-500)).toBeNull()
+    })
+    it('adjusts a musical wait after headings at the local tempo, preserving the rest', () => {
+        const header = '[section=Intro]\r\n\r\n[tempo=50%]\r\n'
+        const rest = '[/tempo]\r\nFirst\r\n[pause beats=4]'
+        const song = header + '  [pause bars=2]  \r\n' + rest
+        const adjust = prepareIntro(song, 120, 3)
+        expect(adjust(-500)).toBe(header + '[pause seconds=5.5]\r\n' + rest)
+        expect(adjust(-6000)).toBe(header + rest)
+        expect(adjust(0)).toBe(song)
+        expect(prepareIntro('First\n[pause seconds=1]', 120)(-50)).toBeNull()
     })
     it('realigns across boundaries during playback and pause without resetting the metronome', () => {
         const song = '[pause beats=2]\n[line beats=4] First\n[line beats=4] Last'
         const original = parseLyrics(song).items
-        const shifted = parseLyrics(shiftIntro(song, 120, 500)!).items
+        const shifted = parseLyrics(prepareIntro(song, 120)(500)!).items
         const player = new Transport(original, { ...defaults, countIn: 0 })
         player.start(0)
         player.tick(1100)
