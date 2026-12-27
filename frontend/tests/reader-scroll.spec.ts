@@ -375,8 +375,23 @@ test('touch browses a tall lyric through resizing without changing the playback 
     await expect.poll(top).toBeGreaterThan(100)
     await expect(page.locator('.lyric-row.active')).toHaveText('First')
     await page.setViewportSize({ width: 390, height: 844 })
-    await scrollToEnd(viewport)
-    await expect(page.getByRole('button', { name: 'Last', exact: true })).toBeInViewport()
+    const lastLyric = viewport.getByRole('button', { name: 'Last', exact: true })
+    await expect(lastLyric).not.toBeInViewport()
+    // The touch scroll can finish while Chromium is starting the keyboard scroll.
+    await lastLyric.evaluate((lyric) => {
+        const view = lyric.closest<HTMLElement>('.lyrics-viewport')!
+        const markEndScrollComplete = () => {
+            const last = lyric.getBoundingClientRect()
+            const bounds = view.getBoundingClientRect()
+            if (last.top >= bounds.bottom || last.bottom <= bounds.top) return
+            view.dataset.endScrollComplete = 'true'
+            view.removeEventListener('scrollend', markEndScrollComplete)
+        }
+        view.addEventListener('scrollend', markEndScrollComplete)
+    })
+    await viewport.press('End')
+    await expect(viewport).toHaveAttribute('data-end-scroll-complete', 'true')
+    await expect(lastLyric).toBeInViewport()
     await viewport.press('Home')
     await expect(page.getByRole('button', { name: 'First', exact: true })).toBeInViewport()
     await page.getByRole('button', { name: 'Resume', exact: true }).click()
