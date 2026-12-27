@@ -96,7 +96,7 @@ test('expands during count-in, restores on background pause and natural end', as
     await page.getByRole('button', { name: 'Resume', exact: true }).click()
     await page.clock.runFor(4500)
     await page
-        .getByRole('button', { name: 'Line 20', exact: true })
+        .getByRole('button', { name: 'Line 20', exact: true, includeHidden: true })
         .evaluate((el: HTMLElement) => el.click())
     await page.clock.runFor(4500)
     await expect(page.getByText('End of song', { exact: true })).toBeVisible()

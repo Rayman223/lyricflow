@@ -432,6 +432,8 @@ export const en = {
     countIn: 'Count-in beats (0 = off)',
     sound: 'Audible count-in',
     fontSize: 'Text size',
+    reopenPrompter: 'Reopen the prompter to fit this screen',
+    lyricsTooTall: 'These lines don’t fit at the minimum text size. Try landscape or Read lyrics.',
     settingsError:
         'Check timing settings: BPM 1–1000, beats 1–32, bars 0.01–1000, speed 1–1000, count-in 0–32, text 18–80.',
     sizeError: 'Use at most 200 characters for title/artist and 100,000 characters for lyrics.',

@@ -711,6 +711,17 @@ button.remove-library {
 }
 .reading-shell:has(.reader.is-running) {
     max-width: 100%;
+    transition: none;
+}
+.reader-measure-shell {
+    position: fixed;
+    inset: 0;
+    visibility: hidden;
+    overflow: clip;
+    pointer-events: none;
+}
+.reader-measure-shell * {
+    transition: none !important;
 }
 .reader {
     display: flex;
@@ -956,11 +967,14 @@ button.remove-library {
     font-size: 0.65rem;
     font-weight: 700;
     letter-spacing: 0.14em;
+    overflow-wrap: anywhere;
 }
 .pause-row {
     padding: 24px 0;
     color: var(--muted);
     font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 .pause-row.active {
     color: var(--accent-ink);
@@ -1122,6 +1136,20 @@ button.remove-library {
 .reader.is-running {
     padding-left: max(8px, env(safe-area-inset-left));
     padding-right: max(8px, env(safe-area-inset-right));
+}
+.reader.is-running,
+.reader.is-running .reader-header,
+.reader.is-running .reader-controls,
+.reader.is-running .progress-track {
+    transition: none;
+}
+.reader.is-running .reader-title,
+.reader.is-running .reader-info,
+.reader.is-running .reader-hint {
+    transition-property: opacity;
+}
+.reader.is-running .outside-lyrics {
+    visibility: hidden;
 }
 .reader.is-running .reader-header {
     min-height: 44px;
