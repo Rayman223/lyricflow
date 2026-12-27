@@ -73,11 +73,11 @@ const fitAbort = new AbortController()
 let fontsReady = false
 let fitStarted = false
 const tooLargeAtMinimum = ref(false)
-let openingScreen: { width: number; height: number } | undefined
-const screenResized = ref(false)
+let openingScreen: { width: number; height: number; banner: Element | null } | undefined
+const layoutChanged = ref(false)
 const viewportConflict = ref(false)
 const layoutStatus = computed(() =>
-    tooLargeAtMinimum.value && (!screenResized.value || viewportConflict.value)
+    tooLargeAtMinimum.value && (!layoutChanged.value || viewportConflict.value)
         ? t('lyricsTooTall')
         : viewportConflict.value
           ? t('reopenPrompter')
@@ -184,9 +184,11 @@ function measure(reposition = true) {
     const track = content.value
     if (disposed || manual.value || !view || !track) return
     const followsPlayback = running.value || Math.abs(view.scrollTop - appliedScroll) < 1
-    screenResized.value =
+    layoutChanged.value =
         !!openingScreen &&
-        (window.innerWidth !== openingScreen.width || window.innerHeight !== openingScreen.height)
+        (window.innerWidth !== openingScreen.width ||
+            window.innerHeight !== openingScreen.height ||
+            openingScreen.banner?.isConnected === false)
 
     const trackBox = track.getBoundingClientRect()
     const rows = Array.from(track.querySelectorAll<HTMLElement>('[data-row]'), (child) => {
@@ -568,7 +570,11 @@ async function fitFont() {
     )
         return
     fitStarted = true
-    openingScreen = { width: window.innerWidth, height: window.innerHeight }
+    openingScreen = {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        banner: section.parentElement?.querySelector(':scope > .global-error') ?? null,
+    }
     try {
         const ceiling = await measureFontCeiling(
             section,

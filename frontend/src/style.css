@@ -709,6 +709,19 @@ button.remove-library {
     max-width: 1100px;
     transition: max-width 280ms ease;
 }
+.reading-shell:has(> .reader) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+}
+.reading-shell > .global-error {
+    flex-shrink: 0;
+}
+.reading-shell > .reader {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+}
 .reading-shell:has(.reader.is-running) {
     max-width: 100%;
     transition: none;

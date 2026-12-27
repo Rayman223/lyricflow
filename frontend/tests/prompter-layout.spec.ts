@@ -254,6 +254,50 @@ test('rotates at a frozen ceiling, clears the warning and fits again on reopenin
     expect(await page.evaluate(() => Reflect.get(window, 'measuredPrompters'))).toBe(2)
 })
 
+test('keeps the reader inside the screen when saving a reader setting fails', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.clock.install({ time: new Date('2026-12-26T12:00:00Z') })
+    await openReader(page, 'line', 'First\nLast')
+    await page.clock.pauseAt(new Date('2026-12-26T12:01:00Z'))
+    await control(page, 'Start').click()
+    const originalSize = await font(page)
+
+    await page.evaluate(() => {
+        const original = IDBObjectStore.prototype.put
+        IDBObjectStore.prototype.put = function (...args: Parameters<typeof original>) {
+            if (this.name === 'songs')
+                throw new DOMException('Test device full', 'QuotaExceededError')
+            return original.apply(this, args)
+        }
+    })
+    const bpm = page.getByLabel('Song BPM', { exact: true })
+    await bpm.fill('31')
+    await bpm.blur()
+    const alert = page.getByRole('alert').filter({ hasText: 'Could not save on this device' })
+    await expect(alert).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(page.locator('.reader-controls')).toBeInViewport({ ratio: 1 })
+    expect(await visibleFragments(page, '.lyric-row', 0, 1)).toBe(true)
+    expect(await font(page)).toBe(originalSize)
+
+    await page.setViewportSize({ width: 844, height: 500 })
+    await expect(page.getByText(statusText)).toBeVisible()
+    await expect(page.locator('.reader-controls')).toBeInViewport({ ratio: 1 })
+    expect(await font(page)).toBe(originalSize)
+
+    await control(page, '← Your library').click()
+    await page.getByText('Layout exercise', { exact: true }).click()
+    await expect(alert).toBeVisible()
+    await control(page, 'Start').click()
+    const fittedSize = await font(page)
+    expect(fittedSize).toBeLessThan(originalSize)
+    expect(await visibleFragments(page, '.lyric-row', 0, 1)).toBe(true)
+    await expect(page.getByText(statusText)).toBeHidden()
+    await alert.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(alert).toBeHidden()
+    expect(await font(page)).toBe(fittedSize)
+})
+
 test('keeps the explicit decimal preference above the cap when reopening a private song', async ({
     page,
 }) => {

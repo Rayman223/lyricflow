@@ -25,8 +25,9 @@ function nextBatch() {
 }
 
 function playingShell(reader: HTMLElement, labels: Labels) {
-    const shell = reader.closest('.reading-shell')?.cloneNode(false) as HTMLElement | undefined
-    const outer = shell ?? document.createElement('div')
+    const shell = reader.closest('.reading-shell')
+    const outer =
+        (shell?.cloneNode(false) as HTMLElement | undefined) ?? document.createElement('div')
     outer.classList.add('app-shell', 'reading-shell', 'reader-measure-shell')
     outer.inert = true
     outer.setAttribute('aria-hidden', 'true')
@@ -61,14 +62,16 @@ function playingShell(reader: HTMLElement, labels: Labels) {
         copy.querySelector('.reader-title')?.before(wake)
     }
     copy.querySelector('.wake-status')?.remove()
+    const banner = shell?.querySelector(':scope > .global-error')
+    if (banner) outer.append(banner.cloneNode(true))
+    outer.append(copy)
     // Keep the copied labels' geometry while detaching them from all form controls.
-    for (const element of copy.querySelectorAll('[id], [aria-label], [aria-labelledby]')) {
+    for (const element of outer.querySelectorAll('[id], [aria-label], [aria-labelledby]')) {
         element.removeAttribute('id')
         element.removeAttribute('aria-label')
         element.removeAttribute('aria-labelledby')
     }
-    for (const label of copy.querySelectorAll('label')) label.htmlFor = ''
-    outer.append(copy)
+    for (const label of outer.querySelectorAll('label')) label.htmlFor = ''
     document.body.append(outer)
     return { outer, copy, viewport, track }
 }
