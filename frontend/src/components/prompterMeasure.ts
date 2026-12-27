@@ -9,7 +9,7 @@ import {
     topFade,
 } from '../domain/prompterLayout'
 
-type Labels = { pause: string; wakeRetry?: string; showMessage: boolean; wait: string }
+type Labels = { pause: string; wakeRetry?: string; wait: string }
 type Sample = { kind: Item['kind']; text: string; active?: boolean }
 
 function nextBatch() {
@@ -45,10 +45,7 @@ function playingShell(reader: HTMLElement, labels: Labels) {
             window.style.removeProperty('display')
             window.append(viewport)
             copy.append(window)
-        } else if (
-            !child.matches('.manual-reader-header, .manual-lyrics, .reader-layout-status') &&
-            (labels.showMessage || !child.matches('.reader-message'))
-        ) {
+        } else if (!child.matches('.manual-reader-header, .manual-lyrics, .reader-message')) {
             copy.append(child.cloneNode(true))
         }
     }

@@ -19,6 +19,7 @@ import {
     lyricNeighbors,
     maxLyricSize,
     minLyricSize,
+    rowBounds,
     scrollBounds,
     topFade,
     visibleRows,
@@ -72,9 +73,11 @@ const fitAbort = new AbortController()
 let fontsReady = false
 let fitStarted = false
 const tooLargeAtMinimum = ref(false)
+let openingScreen: { width: number; height: number } | undefined
+const screenResized = ref(false)
 const viewportConflict = ref(false)
 const layoutStatus = computed(() =>
-    tooLargeAtMinimum.value
+    tooLargeAtMinimum.value && (!screenResized.value || viewportConflict.value)
         ? t('lyricsTooTall')
         : viewportConflict.value
           ? t('reopenPrompter')
@@ -181,6 +184,9 @@ function measure(reposition = true) {
     const track = content.value
     if (disposed || manual.value || !view || !track) return
     const followsPlayback = running.value || Math.abs(view.scrollTop - appliedScroll) < 1
+    screenResized.value =
+        !!openingScreen &&
+        (window.innerWidth !== openingScreen.width || window.innerHeight !== openingScreen.height)
 
     const trackBox = track.getBoundingClientRect()
     const rows = Array.from(track.querySelectorAll<HTMLElement>('[data-row]'), (child) => {
@@ -188,6 +194,11 @@ function measure(reposition = true) {
         return {
             top: trackPadding + (rect.top - trackBox.top),
             bottom: trackPadding + (rect.bottom - trackBox.top),
+            get overflows() {
+                // In a timed row, only the text box follows the countdown gutter.
+                const textBox = child.lastElementChild ?? child
+                return textBox.scrollWidth > textBox.clientWidth
+            },
         }
     })
     const last = rows.at(-1)
@@ -222,14 +233,11 @@ function measure(reposition = true) {
     const row = rows[engine.index]
     const next = neighbors.value.next[engine.index] ?? -1
     // Test the conflict without the warning itself, so extra space can clear it again.
-    const warningHeight =
-        viewportConflict.value && !tooLargeAtMinimum.value
-            ? (statusElement.value?.getBoundingClientRect().height ?? 0)
-            : 0
+    const warningHeight = statusElement.value?.getBoundingClientRect().height ?? 0
     viewportConflict.value = !!(
         running.value &&
         row &&
-        !scrollBounds(row.top, rows[next]?.bottom ?? row.bottom, height + warningHeight, end)
+        !rowBounds(rows, engine.index, Math.max(engine.index, next), height + warningHeight, end)
     )
     // If even the pair cannot fit, keep the beginning of the active row legible.
     const start = row ? Math.max(0, Math.min(end, Math.floor(row.top - topFade))) : 0
@@ -447,11 +455,11 @@ function toggle() {
     }
     if (disposed || fontCeiling.value === undefined || document.visibilityState !== 'visible')
         return
-    // Audio resume may remain pending indefinitely on an unavailable device.
-    void prepareAudio()
     message.value = ''
     lastBeat = -1
     engine.start(performance.now())
+    // Audio resume may remain pending indefinitely on an unavailable device.
+    if (engine.state === 'counting') void prepareAudio()
     sync()
     void nextTick(() => {
         if (disposed || !running.value) return
@@ -560,6 +568,7 @@ async function fitFont() {
     )
         return
     fitStarted = true
+    openingScreen = { width: window.innerWidth, height: window.innerHeight }
     try {
         const ceiling = await measureFontCeiling(
             section,
@@ -567,7 +576,6 @@ async function fitFont() {
             {
                 pause: t('pause'),
                 wakeRetry: wakeProblem.value ? t('retryWake') : undefined,
-                showMessage: !!audioMessage.value,
                 wait: t('wait'),
             },
             (item) =>
@@ -707,7 +715,11 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
             />
         </div>
-        <p v-if="!manual && (message || audioMessage)" class="reader-message" role="status">
+        <p
+            v-if="!manual && !running && (message || audioMessage)"
+            class="reader-message"
+            role="status"
+        >
             {{ message || audioMessage }}
         </p>
         <p
@@ -792,6 +804,7 @@ onBeforeUnmount(() => {
             <div v-if="state === 'counting'" class="count-overlay" role="status">
                 <span>{{ t('counting') }}</span
                 ><strong>{{ beat }}</strong>
+                <p v-if="audioMessage" class="reader-message">{{ audioMessage }}</p>
             </div>
         </div>
         <footer class="reader-controls">

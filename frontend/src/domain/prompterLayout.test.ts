@@ -72,6 +72,16 @@ describe('prompter layout', () => {
         })
     })
 
+    it('excludes overwide secondary rows and reports an overwide priority row', () => {
+        const neighbors = lyricNeighbors(parseLyrics('A\nB\nC\nD\nE').items)
+        const rows = track([20, 20, 20, 20, 20]).map((row, i) => ({
+            ...row,
+            overflows: i === 0 || i === 4,
+        }))
+        expect(visibleRows(rows, neighbors, 1, 200, 300)).toMatchObject({ first: 1, last: 3 })
+        expect(visibleRows(rows, neighbors, 3, 200, 300)).toBeUndefined()
+    })
+
     it('rounds each bound inward and honors the end of the scroll range', () => {
         expect(scrollBounds(70, 160, 130, 100)).toEqual({ minimum: 54, maximum: 54 })
         expect(scrollBounds(70, 160.1, 130, 100)).toBeUndefined()

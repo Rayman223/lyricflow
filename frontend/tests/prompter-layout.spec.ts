@@ -23,12 +23,14 @@ async function openReader(
     mode = 'line',
     lyrics = witnessedLyrics.join('\n'),
     countIn = '0',
+    audible = false,
 ) {
     await page.goto('/')
     await control(page, '+ New song').click()
     await page.getByLabel('Title', { exact: true }).fill('Layout exercise')
     await page.getByLabel('Lyrics', { exact: true }).fill(lyrics)
     await page.getByLabel('Count-in beats (0 = off)').fill(countIn)
+    if (audible) await page.getByLabel('Audible count-in').check()
     await page.getByLabel('Text size', { exact: true }).fill('80')
     await page.getByLabel('Song BPM', { exact: true }).fill('30')
     if (mode === 'pixels') {
@@ -270,6 +272,68 @@ test('shows a minimum-size warning with access to the full text', async ({ page 
     await page.keyboard.press('Escape')
     await expect(control(page, 'Read lyrics')).toBeFocused()
     await expect(page.getByLabel('Text size', { exact: true })).toHaveValue('80')
+})
+
+test('clears the minimum-size warning when the viewport can display the pair', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.clock.install({ time: new Date('2026-12-26T12:00:00Z') })
+    await openReader(page, 'line', `First\n${'A long line '.repeat(60)}\nLast`)
+    await page.clock.pauseAt(new Date('2026-12-26T12:01:00Z'))
+    await control(page, 'Start').click()
+    const warning = page.getByText('These lines don’t fit at the minimum text size.', {
+        exact: false,
+    })
+    await expect(warning).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(warning).toBeHidden()
+    expect(await visibleFragments(page, '.lyric-row', 0, 1)).toBe(true)
+    expect(await font(page)).toBe(18)
+    await page.setViewportSize({ width: 320, height: 568 })
+    await expect(warning).toBeVisible()
+    expect(await page.evaluate(() => Reflect.get(window, 'measuredPrompters'))).toBe(1)
+})
+
+test('warns when an emoji cluster becomes too wide for the priority pair', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.clock.install({ time: new Date('2026-12-26T12:00:00Z') })
+    const cluster = Array(9).fill('🎵').join('\u200d')
+    await openReader(page, 'line', `First\n${cluster}\nLast`)
+    await page.clock.pauseAt(new Date('2026-12-26T12:01:00Z'))
+    await control(page, 'Start').click()
+    expect(await font(page)).toBe(80)
+    await page.setViewportSize({ width: 320, height: 844 })
+    expect(
+        await rows(page)
+            .nth(1)
+            .evaluate((row) => row.scrollWidth > row.clientWidth),
+    ).toBe(true)
+    await expect(page.getByText(statusText)).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.getByText(statusText)).toBeHidden()
+    expect(await visibleFragments(page, '.lyric-row', 0, 1)).toBe(true)
+    expect(await font(page)).toBe(80)
+})
+
+test('keeps the priority pair visible after an audio failure in the count-in', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.AudioContext = class {
+            constructor() {
+                throw new Error('Audio is unavailable')
+            }
+        } as unknown as typeof AudioContext
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.clock.install({ time: new Date('2026-12-26T12:00:00Z') })
+    await openReader(page, 'line', witnessedLyrics.slice(-2).join('\n'), '1', true)
+    await page.clock.pauseAt(new Date('2026-12-26T12:01:00Z'))
+    await control(page, 'Start').click()
+    await expect(
+        page.getByText('Sound is unavailable. The visual count-in will continue.'),
+    ).toBeVisible()
+    await page.clock.fastForward(2040)
+    await expect(page.locator('.count-overlay')).toBeHidden()
+    expect(await visibleFragments(page, '.lyric-row', 0, 1)).toBe(true)
+    await expect(page.getByText(statusText)).toBeHidden()
 })
 
 test('keeps the active wait and upcoming lyric visible through count-in and timed pauses', async ({

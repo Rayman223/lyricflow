@@ -5,7 +5,7 @@ export const maxLyricSize = 80
 export const topFade = 16
 export const bottomFade = 24
 
-export type RowBox = { top: number; bottom: number }
+export type RowBox = { top: number; bottom: number; overflows?: boolean }
 export type ScrollBounds = { minimum: number; maximum: number }
 
 export function lyricNeighbors(items: readonly Item[]) {
@@ -68,6 +68,21 @@ export function scrollBounds(top: number, bottom: number, height: number, end: n
     if (minimum <= maximum) return { minimum, maximum }
 }
 
+export function rowBounds(
+    rows: readonly RowBox[],
+    first: number,
+    last: number,
+    height: number,
+    end: number,
+) {
+    const bounds = scrollBounds(rows[first]!.top, rows[last]!.bottom, height, end)
+    if (!bounds) return
+    for (let i = first; i <= last; i++) {
+        if (rows[i]!.overflows) return
+    }
+    return bounds
+}
+
 export function visibleRows(
     rows: readonly RowBox[],
     neighbors: ReturnType<typeof lyricNeighbors>,
@@ -79,8 +94,7 @@ export function visibleRows(
     let first = active
     let last = neighbors.next[active] ?? -1
     if (last < 0) last = active
-    const boundsFor = (from: number, through: number) =>
-        scrollBounds(rows[from]!.top, rows[through]!.bottom, height, end)
+    const boundsFor = (from: number, through: number) => rowBounds(rows, from, through, height, end)
     let bounds = boundsFor(first, last)
     if (!bounds) return
 
