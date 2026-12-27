@@ -72,6 +72,31 @@ describe('prompter layout', () => {
         })
     })
 
+    it('adds opening headings only after the priority lyrics and futures fit', () => {
+        const neighbors = lyricNeighbors(parseLyrics('[section=Intro]\nA\nB\nC').items)
+        const rows = track([20, 20, 20, 20])
+        expect(visibleRows(rows, neighbors, 1, 120, 300)).toMatchObject({ first: 0, last: 3 })
+        expect(visibleRows(rows, neighbors, 1, 100, 300)).toMatchObject({ first: 1, last: 3 })
+    })
+
+    it('can keep the opening heading across an instrumental wait into the first lyric', () => {
+        const neighbors = lyricNeighbors(
+            parseLyrics('[section=Intro]\n[pause seconds=1]\nA\nB\nC').items,
+        )
+        const rows = track([20, 30, 20, 20, 20])
+        expect(visibleRows(rows, neighbors, 2, 150, 300)).toMatchObject({ first: 0, last: 4 })
+        expect(visibleRows(rows, neighbors, 2, 130, 300)).toMatchObject({ first: 2, last: 4 })
+    })
+
+    it('ignores overwide headings outside priority blocks and checks intervening headings', () => {
+        const { items } = parseLyrics('[section=Intro]\nA\n[section=Bridge]\nB\n[section=Outro]')
+        const normal = [Infinity, 20, 10, 20, Infinity]
+        const active = [undefined, 24, undefined, 24, undefined]
+        expect(limitingRow(items, normal, active, 54)).toBeUndefined()
+        normal[2] = Infinity
+        expect(limitingRow(items, normal, active, 54)).toBe(2)
+    })
+
     it('excludes overwide secondary rows and reports an overwide priority row', () => {
         const neighbors = lyricNeighbors(parseLyrics('A\nB\nC\nD\nE').items)
         const rows = track([20, 20, 20, 20, 20]).map((row, i) => ({

@@ -12,10 +12,15 @@ export function lyricNeighbors(items: readonly Item[]) {
     const previous: number[] = []
     const next: number[] = []
     const nextTimed: number[] = []
+    const openingHeadingBefore: number[] = []
     let lyric = -1
+    let heading = -1
     for (let i = 0; i < items.length; i++) {
         previous.push(lyric)
-        if (items[i]!.kind === 'lyric') lyric = i
+        openingHeadingBefore.push(lyric < 0 ? heading : -1)
+        const kind = items[i]!.kind
+        if (kind === 'lyric') lyric = i
+        else if (kind === 'section' && lyric < 0) heading = i
     }
     lyric = -1
     let timed = items.length
@@ -26,7 +31,7 @@ export function lyricNeighbors(items: readonly Item[]) {
         if (kind === 'lyric') lyric = i
         if (kind !== 'section') timed = i
     }
-    return { previous, next, nextTimed }
+    return { previous, next, nextTimed, openingHeadingBefore }
 }
 
 export function fitsHeight(needed: number, available: number) {
@@ -42,20 +47,25 @@ export function limitingRow(
     active: readonly (number | undefined)[],
     available: number,
 ) {
+    const firstTimed = items.findIndex((item) => item.kind !== 'section')
+    if (firstTimed < 0) return
+
     let following = 0
     let hasFollowingLyric = false
-    for (let i = items.length - 1; i >= 0; i--) {
+    for (let i = items.length - 1; i >= firstTimed; i--) {
+        const kind = items[i]!.kind
+        if (kind === 'section' && !hasFollowingLyric) continue
+
         const height = normal[i]!
         const activeHeight = active[i]
         if (
             !Number.isFinite(height) ||
             height <= 0 ||
-            (items[i]!.kind !== 'section' &&
-                !fitsHeight(activeHeight ?? NaN, available - following))
+            (kind !== 'section' && !fitsHeight(activeHeight ?? NaN, available - following))
         ) {
             return i
         }
-        if (items[i]!.kind === 'lyric') {
+        if (kind === 'lyric') {
             hasFollowingLyric = true
             following = height
         } else if (hasFollowingLyric) following += height
@@ -112,6 +122,18 @@ export function visibleRows(
         if (!withFuture) break
         last = future
         bounds = withFuture
+    }
+
+    // Opening headings use any space left after all lyric priorities are fulfilled.
+    for (
+        let heading = neighbors.openingHeadingBefore[first] ?? -1;
+        heading >= 0;
+        heading = neighbors.openingHeadingBefore[heading]!
+    ) {
+        const withHeading = boundsFor(heading, last)
+        if (!withHeading) break
+        first = heading
+        bounds = withHeading
     }
     return { first, last, bounds }
 }

@@ -205,6 +205,31 @@ for (const [width, height] of dimensions) {
     }
 }
 
+test('shows an opening heading without fitting a wide terminal heading', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.clock.install({ time: new Date('2026-12-26T12:00:00Z') })
+    const cluster = Array(110).fill('🎵').join('\u200d')
+    await openReader(
+        page,
+        'line',
+        `[section=Intro]\n[pause seconds=1]\nFirst\nLast\n[section=${cluster}]`,
+    )
+    const headings = viewport(page).locator('.section-row')
+    expect(
+        await headings.last().evaluate((heading) => heading.scrollWidth > heading.clientWidth),
+    ).toBe(true)
+    expect(await font(page)).toBe(80)
+    await page.clock.pauseAt(new Date('2026-12-26T12:01:00Z'))
+    await control(page, 'Start').click()
+    expect(await visibleFragments(page, '.section-row', 0)).toBe(true)
+    await page.clock.fastForward(1040)
+    await expect(rows(page).first()).toHaveAttribute('aria-current', 'step')
+    expect(await visibleFragments(page, '.section-row', 0)).toBe(true)
+    expect(await visibleFragments(page, '.lyric-row', 0, 1)).toBe(true)
+    await expect(headings.last()).toBeHidden()
+    await expect(page.getByText(statusText)).toBeHidden()
+})
+
 test('rotates at a frozen ceiling, clears the warning and fits again on reopening', async ({
     page,
 }) => {
