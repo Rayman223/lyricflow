@@ -14,7 +14,18 @@ import {
     watch,
 } from 'vue'
 import type { Song, ReaderSettings, IntroChange } from '../domain/song'
-import { parseLyrics } from '../domain/parser'
+import { parseLyrics, type Item } from '../domain/parser'
+import {
+    lyricNeighbors,
+    maxLyricSize,
+    minLyricSize,
+    rowBounds,
+    scrollBounds,
+    topFade,
+    visibleRows,
+    type ScrollBounds,
+} from '../domain/prompterLayout'
+import { measureFontCeiling } from './prompterMeasure'
 import { Transport } from '../domain/transport'
 import { t } from '../i18n/en'
 
@@ -41,7 +52,6 @@ function introAdjustment() {
 }
 const adjust = shallowRef(canShift ? introAdjustment() : null)
 const countdown = ref(engine.lineCountdown)
-const countdownShift = ref(0)
 const state = ref(engine.state),
     index = ref(engine.index),
     progress = ref(0),
@@ -53,7 +63,28 @@ const metronomeBeat = ref(engine.metronomeBeat),
     metronomeLit = ref(engine.metronomeLit)
 const songBpm = ref(engine.settings.bpm),
     pixels = ref(engine.settings.pixelsPerSecond),
-    fontSize = ref(engine.settings.fontSize)
+    fontInput = ref<number | string>(engine.settings.fontSize)
+const fontPreference = ref(engine.settings.fontSize)
+const fontCeiling = ref<number>()
+const effectiveSize = computed(() =>
+    Math.min(fontPreference.value, fontCeiling.value ?? maxLyricSize),
+)
+const fitAbort = new AbortController()
+let fontsReady = false
+let fitStarted = false
+const tooLargeAtMinimum = ref(false)
+let openingScreen: { width: number; height: number; banner: Element | null } | undefined
+const layoutChanged = ref(false)
+const viewportConflict = ref(false)
+const layoutStatus = computed(() =>
+    tooLargeAtMinimum.value && (!layoutChanged.value || viewportConflict.value)
+        ? t('lyricsTooTall')
+        : viewportConflict.value
+          ? t('reopenPrompter')
+          : '',
+)
+const statusElement = ref<HTMLElement>()
+const reader = ref<HTMLElement>()
 const viewport = ref<HTMLElement>(),
     content = ref<HTMLElement>()
 const manual = ref(false)
@@ -76,8 +107,7 @@ const manualLines = computed(() => {
 })
 const positions = ref<number[]>([]),
     offset = ref(0)
-const anchor = ref(70)
-const viewportHeight = ref(400)
+let anchor = 70
 const message = ref(''),
     audioMessage = ref('')
 const wakeState = ref<'idle' | 'pending' | 'held' | 'unavailable' | 'released'>('idle')
@@ -94,6 +124,9 @@ let scrollTarget = 0,
     scrollStarted = 0,
     appliedScroll = 0
 let rowPositions: number[] = []
+let displayBounds: ScrollBounds | undefined
+const visibleBlock = shallowRef<{ first: number; last: number }>()
+const neighbors = computed(() => lyricNeighbors(parsed.items))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const running = computed(() => state.value === 'playing' || state.value === 'counting')
 const shareDisabled = computed(() => running.value || manual.value)
@@ -135,24 +168,10 @@ function sync() {
             : 0
     let position = positions.value[engine.index] ?? positions.value.at(-1) ?? 0
     if (continuous && item?.kind === 'lyric') {
-        let next = engine.index + 1
-        while (parsed.items[next]?.kind === 'section') next++
+        const next = neighbors.value.nextTimed[engine.index] ?? parsed.items.length
         position += ((positions.value[next] ?? position) - position) * engine.progress
     }
     offset.value = position
-    // Keep the preceding logical line visible when the viewport has enough room.
-    let previous = engine.index - 1
-    while (previous >= 0 && parsed.items[previous]?.kind !== 'lyric') previous--
-    const distance =
-        previous >= 0
-            ? (positions.value[engine.index] ?? 0) - (positions.value[previous] ?? 0) + 16
-            : 70
-    const height = viewport.value?.clientHeight ?? 400
-    viewportHeight.value = height
-    anchor.value = continuous
-        ? Math.min(70, height * 0.25)
-        : Math.min(Math.max(70, distance), height * 0.55)
-    positionCountdown()
     if (engine.state === 'counting') {
         if (lastBeat !== engine.beat) {
             if (click()) lastBeat = engine.beat
@@ -161,19 +180,35 @@ function sync() {
 }
 
 function measure(reposition = true) {
-    if (manual.value || !content.value) return
-    // Follow the current lyric through the animated layout change after Pause.
-    // A reader who has scrolled away from it keeps control of the paused view.
-    const followsPlayback =
-        !running.value && viewport.value && Math.abs(viewport.value.scrollTop - appliedScroll) < 1
-    const children = Array.from(content.value.querySelectorAll<HTMLElement>('[data-row]'))
-    positions.value = children.map((child) => child.offsetTop)
-    const last = children.at(-1)
-    positions.value.push(last ? last.offsetTop + last.offsetHeight + 24 : 0)
-    rowPositions = [...positions.value]
+    const view = viewport.value
+    const track = content.value
+    if (disposed || manual.value || !view || !track) return
+    const followsPlayback = running.value || Math.abs(view.scrollTop - appliedScroll) < 1
+    layoutChanged.value =
+        !!openingScreen &&
+        (window.innerWidth !== openingScreen.width ||
+            window.innerHeight !== openingScreen.height ||
+            openingScreen.banner?.isConnected === false)
+
+    const trackBox = track.getBoundingClientRect()
+    const rows = Array.from(track.querySelectorAll<HTMLElement>('[data-row]'), (child) => {
+        const rect = child.getBoundingClientRect()
+        return {
+            top: trackPadding + (rect.top - trackBox.top),
+            bottom: trackPadding + (rect.bottom - trackBox.top),
+            get overflows() {
+                // In a timed row, only the text box follows the countdown gutter.
+                const textBox = child.lastElementChild ?? child
+                return textBox.scrollWidth > textBox.clientWidth
+            },
+        }
+    })
+    const last = rows.at(-1)
+    rowPositions = rows.map((row) => row.top - trackPadding)
+    rowPositions.push(last ? last.bottom - trackPadding + 24 : 0)
+    positions.value = [...rowPositions]
     if (continuous) {
-        // A timed pause holds the next lyric's position; leaving it must not jump
-        // over the pause marker or any zero-duration section headings.
+        // Timed waits hold the next lyric's target while keeping their own row geometry.
         let nextLyric = positions.value.at(-1) ?? 0
         for (let i = parsed.items.length - 1; i >= 0; i--) {
             if (parsed.items[i]!.kind === 'lyric') nextLyric = positions.value[i]!
@@ -181,16 +216,53 @@ function measure(reposition = true) {
         }
     }
     engine.setPositions(positions.value)
+
+    const height = view.getBoundingClientRect().height
+    const previous = neighbors.value.previous[engine.index] ?? -1
+    const distance =
+        previous >= 0 ? (rowPositions[engine.index] ?? 0) - rowPositions[previous]! + topFade : 70
+    anchor = continuous
+        ? Math.min(70, height * 0.25)
+        : Math.min(Math.max(70, distance), height * 0.55)
+    view.style.setProperty('--reader-height', `${height}px`)
+    view.style.setProperty('--reader-anchor', `${anchor}px`)
+    const end = Math.max(0, Math.floor(view.scrollHeight - height))
+    const block = visibleRows(rows, neighbors.value, engine.index, height, end)
+    if (block?.first !== visibleBlock.value?.first || block?.last !== visibleBlock.value?.last) {
+        visibleBlock.value = block
+    }
+
+    const row = rows[engine.index]
+    const next = neighbors.value.next[engine.index] ?? -1
+    // Test the conflict without the warning itself, so extra space can clear it again.
+    const warningHeight = statusElement.value?.getBoundingClientRect().height ?? 0
+    viewportConflict.value = !!(
+        running.value &&
+        row &&
+        !rowBounds(rows, engine.index, Math.max(engine.index, next), height + warningHeight, end)
+    )
+    // If even the pair cannot fit, keep the beginning of the active row legible.
+    const start = row ? Math.max(0, Math.min(end, Math.floor(row.top - topFade))) : 0
+    displayBounds =
+        block?.bounds ??
+        (row
+            ? (scrollBounds(row.top, row.bottom, height, end) ?? { minimum: start, maximum: start })
+            : undefined)
     sync()
-    if (reposition && (!measured || followsPlayback)) recenter()
+    if (reposition && (!measured || followsPlayback)) recenter(!running.value)
     measured = true
+}
+
+function outsideVisibleBlock(i: number) {
+    const block = visibleBlock.value
+    return !!block && (i < block.first || i > block.last)
 }
 
 // The native scroll position is only a view: browsing never seeks the transport.
 function renderPosition(now: number, immediate = false) {
     const element = viewport.value
     if (manual.value || !element || (!running.value && !immediate)) return
-    const target = Math.max(0, trackPadding + offset.value - anchor.value)
+    const target = Math.max(0, trackPadding + offset.value - anchor)
     if (immediate || continuous || state.value !== 'playing' || reducedMotion.matches) {
         scrollTarget = target
         scrollFrom = target
@@ -201,34 +273,22 @@ function renderPosition(now: number, immediate = false) {
     }
     const fraction = Math.min(1, Math.max(0, (now - scrollStarted) / 180))
     const position = scrollFrom + (scrollTarget - scrollFrom) * (1 - (1 - fraction) ** 3)
-    element.scrollTop = position
+    element.scrollTop = displayBounds
+        ? Math.max(displayBounds.minimum, Math.min(displayBounds.maximum, position))
+        : position
     appliedScroll = element.scrollTop
-    positionCountdown()
 }
 
-function positionCountdown() {
-    const element = viewport.value
-    const followsPlayback =
-        element && (running.value || Math.abs(element.scrollTop - appliedScroll) < 1)
-    // Keep the counter below the viewport's fade while its row scrolls past.
-    // Use the real row position: continuous waits share the next lyric's target.
-    countdownShift.value =
-        continuous && followsPlayback
-            ? Math.max(0, element.scrollTop - trackPadding - (rowPositions[engine.index] ?? 0) + 4)
-            : 0
-}
-
-function recenter() {
+function recenter(immediate = true) {
     void nextTick(() => {
         if (disposed) return
-        renderPosition(performance.now(), true)
+        renderPosition(performance.now(), immediate)
     })
 }
 
 function guardScroll() {
     // Focus changes and a gesture begun before Resume must not displace playback.
     if (running.value && viewport.value) viewport.value.scrollTop = appliedScroll
-    positionCountdown()
 }
 
 // A bold active row can wrap differently while the total track height stays equal.
@@ -249,9 +309,12 @@ function stopFrame() {
 
 function loop(now: number) {
     frame = undefined
+    const previous = engine.index
     engine.tick(now)
     sync()
-    renderPosition(now, !running.value)
+    // A changed active weight can wrap differently. The post-render watcher measures
+    // that geometry and positions the viewport before the browser paints the new row.
+    if (previous === engine.index) renderPosition(now, !running.value)
     scheduleFrame()
 }
 
@@ -367,13 +430,13 @@ async function closeManual() {
     await nextTick()
     if (disposed) return
     measure(false)
+    void fitFont()
     if (viewport.value && browsedPosition) {
         const { row, offset, height } = browsedPosition
         const top = rowPositions[row] ?? 0
         const newHeight = (rowPositions[row + 1] ?? top) - top
         const newOffset = offset > 0 && offset < height ? (offset / height) * newHeight : offset
         viewport.value.scrollTop = trackPadding + top + newOffset
-        positionCountdown()
     } else renderPosition(performance.now(), true)
     readLyricsButton.value?.focus({ preventScroll: true })
 }
@@ -392,15 +455,20 @@ function toggle() {
         recenter()
         return
     }
-    if (disposed || document.visibilityState !== 'visible') return
-    // Audio resume may remain pending indefinitely on an unavailable device.
-    void prepareAudio()
+    if (disposed || fontCeiling.value === undefined || document.visibilityState !== 'visible')
+        return
     message.value = ''
     lastBeat = -1
     engine.start(performance.now())
+    // Audio resume may remain pending indefinitely on an unavailable device.
+    if (engine.state === 'counting') void prepareAudio()
     sync()
-    scheduleFrame()
-    recenter()
+    void nextTick(() => {
+        if (disposed || !running.value) return
+        measure(false)
+        renderPosition(performance.now(), true)
+        scheduleFrame()
+    })
     void requestWake()
 }
 function seek(i: number) {
@@ -410,7 +478,10 @@ function seek(i: number) {
         engine.state = 'paused'
     }
     sync()
-    recenter()
+    void nextTick(() => {
+        measure(false)
+        renderPosition(performance.now(), true)
+    })
 }
 function restart() {
     engine.pause(performance.now())
@@ -466,17 +537,76 @@ function changePixels() {
     sync()
     emit('settings', { pixelsPerSecond: engine.settings.pixelsPerSecond })
 }
-async function changeFont() {
-    if (!Number.isFinite(fontSize.value) || fontSize.value < 18 || fontSize.value > 80) {
-        fontSize.value = engine.settings.fontSize
+function changeFont() {
+    const size = fontInput.value
+    if (
+        typeof size !== 'number' ||
+        !Number.isFinite(size) ||
+        size < minLyricSize ||
+        size > maxLyricSize
+    ) {
+        fontInput.value = fontPreference.value
         return
     }
-    engine.settings.fontSize = fontSize.value
-    await nextTick()
-    measure()
-    emit('settings', { fontSize: engine.settings.fontSize })
+    if (size === fontPreference.value) return
+    fontPreference.value = engine.settings.fontSize = size
+    emit('settings', { fontSize: size })
 }
+
+function pauseDescription(item: Item, seconds: number, beats: number) {
+    if (item.pause!.unit === 'seconds') return t('remaining', { seconds })
+    return beats === 1 ? t('oneBeatRemaining') : t('beatsRemaining', { beats })
+}
+
+async function fitFont() {
+    const section = reader.value
+    if (
+        disposed ||
+        manual.value ||
+        !fontsReady ||
+        fitStarted ||
+        !section?.clientWidth ||
+        !section.clientHeight
+    )
+        return
+    fitStarted = true
+    openingScreen = {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        banner: section.parentElement?.querySelector(':scope > .global-error') ?? null,
+    }
+    try {
+        const ceiling = await measureFontCeiling(
+            section,
+            parsed.items,
+            {
+                pause: t('pause'),
+                wakeRetry: wakeProblem.value ? t('retryWake') : undefined,
+                wait: t('wait'),
+            },
+            (item) =>
+                `${t('wait')} · ${pauseDescription(
+                    item,
+                    Math.ceil(item.pause!.value),
+                    Math.ceil(
+                        item.pause!.value *
+                            (item.pause!.unit === 'bars' ? engine.settings.beatsPerBar : 1),
+                    ),
+                )}`,
+            fitAbort.signal,
+        )
+        if (disposed) return
+        tooLargeAtMinimum.value = ceiling === null
+        fontCeiling.value = ceiling ?? minLyricSize
+    } catch (error) {
+        if (!fitAbort.signal.aborted) throw error
+    }
+}
+
+watch(effectiveSize, () => measure(), { flush: 'post' })
+
 function close() {
+    fitAbort.abort()
     stopFrame()
     engine.pause(performance.now())
     releaseWake()
@@ -485,8 +615,12 @@ function close() {
 
 onMounted(async () => {
     await nextTick()
+    if (disposed) return
     measure()
-    observer = new ResizeObserver(() => measure())
+    observer = new ResizeObserver(() => {
+        measure()
+        void fitFont()
+    })
     if (content.value) observer.observe(content.value)
     if (viewport.value) observer.observe(viewport.value)
     document.addEventListener('visibilitychange', visibilityChanged)
@@ -494,9 +628,13 @@ onMounted(async () => {
     window.addEventListener('pagehide', background)
     window.addEventListener('pageshow', requestWake)
     void requestWake()
+    await document.fonts.ready
+    fontsReady = true
+    void fitFont()
 })
 onBeforeUnmount(() => {
     disposed = true
+    fitAbort.abort()
     stopFrame()
     observer?.disconnect()
     releaseWake()
@@ -510,11 +648,11 @@ onBeforeUnmount(() => {
 
 <template>
     <section
+        ref="reader"
         class="reader"
         :class="{ 'is-running': running, 'is-manual': manual }"
         :style="{
-            '--lyric-size': `${fontSize}px`,
-            '--reader-anchor': `${anchor}px`,
+            '--lyric-size': `${effectiveSize}px`,
             '--reader-track-padding': `${trackPadding}px`,
         }"
     >
@@ -583,8 +721,20 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
             />
         </div>
-        <p v-if="!manual && (message || audioMessage)" class="reader-message" role="status">
+        <p
+            v-if="!manual && !running && (message || audioMessage)"
+            class="reader-message"
+            role="status"
+        >
             {{ message || audioMessage }}
+        </p>
+        <p
+            v-if="!manual && layoutStatus"
+            ref="statusElement"
+            class="reader-message reader-layout-status"
+            role="status"
+        >
+            {{ layoutStatus }}
         </p>
         <div
             v-if="manual"
@@ -604,11 +754,7 @@ onBeforeUnmount(() => {
                 {{ line.text }}
             </component>
         </div>
-        <div
-            v-show="!manual"
-            class="lyrics-window"
-            :style="{ '--reader-height': `${viewportHeight}px` }"
-        >
+        <div v-show="!manual" class="lyrics-window">
             <div
                 ref="viewport"
                 class="lyrics-viewport"
@@ -622,31 +768,30 @@ onBeforeUnmount(() => {
                 <div class="lyrics-scroll-content">
                     <div ref="content" class="lyrics-track">
                         <template v-for="(item, i) in parsed.items" :key="i">
-                            <p v-if="item.kind === 'section'" data-row class="section-row">
+                            <p
+                                v-if="item.kind === 'section'"
+                                data-row
+                                class="section-row"
+                                :class="{ 'outside-lyrics': outsideVisibleBlock(i) }"
+                            >
                                 {{ item.text }}
                             </p>
-                            <div v-else data-row class="timed-row">
-                                <LineCountdown
-                                    v-if="index === i && countdown"
-                                    :value="countdown"
-                                    :style="{ transform: `translateY(${countdownShift}px)` }"
-                                />
+                            <div
+                                v-else
+                                data-row
+                                class="timed-row"
+                                :class="{ 'outside-lyrics': outsideVisibleBlock(i) }"
+                            >
+                                <LineCountdown v-if="index === i && countdown" :value="countdown" />
                                 <div
                                     v-if="item.kind === 'pause'"
                                     class="pause-row"
                                     :class="{ active: index === i }"
                                 >
-                                    <span>{{ t('wait') }}</span
-                                    ><span v-if="index === i">
-                                        ·
-                                        {{
-                                            item.pause!.unit === 'seconds'
-                                                ? t('remaining', { seconds })
-                                                : pauseBeats === 1
-                                                  ? t('oneBeatRemaining')
-                                                  : t('beatsRemaining', { beats: pauseBeats })
-                                        }}</span
-                                    >
+                                    {{ t('wait')
+                                    }}<template v-if="index === i">
+                                        {{ ' · ' + pauseDescription(item, seconds, pauseBeats) }}
+                                    </template>
                                 </div>
                                 <button
                                     v-else
@@ -665,6 +810,7 @@ onBeforeUnmount(() => {
             <div v-if="state === 'counting'" class="count-overlay" role="status">
                 <span>{{ t('counting') }}</span
                 ><strong>{{ beat }}</strong>
+                <p v-if="audioMessage" class="reader-message">{{ audioMessage }}</p>
             </div>
         </div>
         <footer class="reader-controls">
@@ -681,7 +827,12 @@ onBeforeUnmount(() => {
             </div>
             <div v-show="!manual" class="transport">
                 <button @click="restart" :aria-label="t('restart')">↺</button
-                ><button class="primary play" @click="toggle">
+                ><button
+                    class="primary play"
+                    :disabled="fontCeiling === undefined"
+                    :aria-busy="fontCeiling === undefined"
+                    @click="toggle"
+                >
                     {{
                         running ? t('pause') : state === 'paused' ? t('resume') : t('start')
                     }}</button
@@ -707,10 +858,11 @@ onBeforeUnmount(() => {
                 ><label
                     >{{ t('fontSize')
                     }}<input
-                        v-model.number="fontSize"
+                        v-model.number="fontInput"
                         type="number"
-                        min="18"
-                        max="80"
+                        step="any"
+                        :min="minLyricSize"
+                        :max="maxLyricSize"
                         @change="changeFont"
                 /></label>
             </div>
@@ -722,7 +874,7 @@ onBeforeUnmount(() => {
                     @update:model-value="adjustIntro"
                 />
             </details>
-            <p v-show="!manual" class="reader-hint">{{ t('tapHint') }}</p>
+            <p v-show="!manual && !layoutStatus" class="reader-hint">{{ t('tapHint') }}</p>
             <p v-if="!running && wakeState !== 'idle'" class="wake-status" role="status">
                 {{ t(wakeProblem ?? (wakeState === 'held' ? 'wakeHeld' : 'wakePending')) }}
                 <button v-if="wakeProblem" class="quiet" @click="requestWake">

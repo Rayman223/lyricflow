@@ -21,6 +21,15 @@ async function wheel(page: Page, delta: number) {
     await page.mouse.wheel(0, delta)
 }
 
+async function scrollToEnd(viewport: Locator) {
+    await viewport.press('End')
+    await expect
+        .poll(() =>
+            viewport.evaluate((view) => view.scrollHeight - view.clientHeight - view.scrollTop),
+        )
+        .toBeLessThan(1)
+}
+
 test('reads only lyrics and section headings and restores the browsed prompter position', async ({
     page,
 }) => {
@@ -48,7 +57,13 @@ test('reads only lyrics and section headings and restores the browsed prompter p
     )
     await page.getByLabel('Text size', { exact: true }).fill('42')
     await page.getByLabel('Text size', { exact: true }).blur()
+    await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
     const prompter = page.getByTestId('lyrics-viewport')
+    const effectiveSize = await prompter
+        .locator('.lyric-row')
+        .first()
+        .evaluate((row) => getComputedStyle(row).fontSize)
+    expect(parseFloat(effectiveSize)).toBeLessThanOrEqual(42)
     const prompterTop = () => prompter.evaluate((element) => element.scrollTop)
     await wheel(page, 600)
     await expect.poll(prompterTop).toBeGreaterThan(300)
@@ -63,7 +78,7 @@ test('reads only lyrics and section headings and restores the browsed prompter p
     await expect(manual.getByRole('heading', { name: 'Chorus' })).toBeVisible()
     await expect(manual.getByText('[Literal lyric]', { exact: true })).toHaveCSS(
         'font-size',
-        '42px',
+        effectiveSize,
     )
     await expect(manual.locator('.stanza-start')).toHaveText('Second verse')
     await expect(manual).not.toContainText(/\[pause|\[tempo|\[line|Wait/)
@@ -77,9 +92,9 @@ test('reads only lyrics and section headings and restores the browsed prompter p
     expect(await manualTop()).toBe(0)
     await swipeLyrics(page, manual)
     await expect.poll(manualTop).toBeGreaterThan(100)
-    await page.keyboard.press('End')
+    await scrollToEnd(manual)
     await expect(manual.getByText('Chorus line 30', { exact: true })).toBeInViewport()
-    await page.keyboard.press('Home')
+    await manual.press('Home')
     await expect.poll(manualTop).toBe(0)
 
     await back.click()
@@ -122,7 +137,7 @@ test('opens at the active lyric or the preceding lyric during a wait and resumes
     await page.getByRole('button', { name: 'Start', exact: true }).click()
     await expect.poll(readerWidth).toBe(1440)
     await page
-        .getByRole('button', { name: 'Lyric 8', exact: true })
+        .getByRole('button', { name: 'Lyric 8', exact: true, includeHidden: true })
         .evaluate((el: HTMLElement) => el.click())
     await page.clock.runFor(1000)
 
@@ -162,7 +177,7 @@ test('opens at the active lyric or the preceding lyric during a wait and resumes
     await expect(page.locator('.lyric-row.active')).toHaveText('Lyric 9')
 
     await page
-        .getByRole('button', { name: 'Lyric 30', exact: true })
+        .getByRole('button', { name: 'Lyric 30', exact: true, includeHidden: true })
         .evaluate((el: HTMLElement) => el.click())
     await page.clock.runFor(2100)
     const finished = page.getByText('End of song', { exact: true })
@@ -247,7 +262,7 @@ for (const mode of ['line', 'continuous', 'pixels']) {
 
 for (const mode of ['continuous', 'pixels']) {
     for (const width of [390, 915]) {
-        test(`${mode} at ${width}px: continues moving through the final lyric's remaining duration`, async ({
+        test(`${mode} at ${width}px: keeps the final lyric readable through its remaining duration`, async ({
             page,
         }) => {
             await page.clock.install({ time: new Date('2026-10-19T12:00:00Z') })
@@ -260,15 +275,23 @@ for (const mode of ['continuous', 'pixels']) {
                 .evaluate((row) => row.clientHeight + 24)
             const duration = mode === 'pixels' ? (distance / 30) * 1000 : 4000
             await page.getByRole('button', { name: 'Start', exact: true }).click()
-            await page.clock.runFor(duration * 0.8)
-            const before = await page
-                .getByTestId('lyrics-viewport')
-                .evaluate((element) => element.scrollTop)
-            await page.clock.runFor(duration * 0.1)
-            const after = await page
-                .getByTestId('lyrics-viewport')
-                .evaluate((element) => element.scrollTop)
-            expect(after - before).toBeGreaterThan(distance * 0.07)
+            const viewport = page.getByTestId('lyrics-viewport')
+            const top = () => viewport.evaluate((element) => element.scrollTop)
+            const before = await top()
+            await page.clock.runFor(duration * 0.25)
+            expect(await top()).toBeGreaterThan(before + distance * 0.15)
+            await page.clock.runFor(duration * 0.65)
+            await expect(page.getByRole('progressbar')).toHaveAttribute(
+                'aria-valuenow',
+                /^(8[5-9]|9[0-5])$/,
+            )
+            expect(
+                await viewport.locator('.lyric-row.active').evaluate((row) => {
+                    const view = row.closest('.lyrics-viewport')!.getBoundingClientRect()
+                    const lyric = row.getBoundingClientRect()
+                    return lyric.top >= view.top + 16 && lyric.bottom <= view.bottom - 24
+                }),
+            ).toBe(true)
             await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
         })
     }
@@ -352,10 +375,9 @@ test('touch browses a tall lyric through resizing without changing the playback 
     await expect.poll(top).toBeGreaterThan(100)
     await expect(page.locator('.lyric-row.active')).toHaveText('First')
     await page.setViewportSize({ width: 390, height: 844 })
-    await viewport.focus()
-    await page.keyboard.press('End')
+    await scrollToEnd(viewport)
     await expect(page.getByRole('button', { name: 'Last', exact: true })).toBeInViewport()
-    await page.keyboard.press('Home')
+    await viewport.press('Home')
     await expect(page.getByRole('button', { name: 'First', exact: true })).toBeInViewport()
     await page.getByRole('button', { name: 'Resume', exact: true }).click()
     await expect.poll(top).toBeLessThan(10)

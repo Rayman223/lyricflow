@@ -231,16 +231,12 @@ test('remeasures active rows even when the total track height stays the same', a
     await page.getByRole('button', { name: 'Second', exact: true }).click({ force: true })
     await expect
         .poll(() =>
-            page.evaluate(() => {
-                const viewport = document.querySelector('.lyrics-viewport')!
-                const row = document.querySelector('.lyric-row.active')!
-                const anchor = Number.parseFloat(
-                    getComputedStyle(document.querySelector('.reader')!).getPropertyValue(
-                        '--reader-anchor',
-                    ),
-                )
+            page.getByTestId('lyrics-viewport').evaluate((viewport) => {
+                const previous = viewport.querySelector('.lyric-row.past')!
                 return Math.abs(
-                    row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor,
+                    previous.getBoundingClientRect().top -
+                        viewport.getBoundingClientRect().top -
+                        16,
                 )
             }),
         )
